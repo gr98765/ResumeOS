@@ -4,7 +4,8 @@
 
 Upload a PDF resume and get an interactive skill graph, bullet-level confidence scoring, AI chat with three modes, and a shareable recruiter link with JD matching — all free, all in the browser.
 
- **Live Demo:** [resumeos.vercel.app](https://resumeos.vercel.app) *(deploy in progress)*  
+ **Live Demo:** [resumeos.vercel.app](https://resume-5cus2p8qk-grauls-projects.vercel.app/
+  ) *(deploy in progress)*  
  **GitHub:** [github.com/gr98765/resumeos](https://github.com/gr98765/resumeos)  
 
 ---
