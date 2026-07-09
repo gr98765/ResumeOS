@@ -286,3 +286,41 @@ Return only the final text.`,
 
     return pass2;
 }
+
+// ── jdMatch —
+export async function jdMatch(resumeData, jobDescription) {
+    const sys = `You are an expert technical recruiter. Compare a resume against a job description objectively. Return ONLY valid JSON, nothing else.`;
+
+    const msg = `Compare this resume against the job description.
+
+RESUME:
+${JSON.stringify(resumeData, null, 2)}
+
+JOB DESCRIPTION:
+${jobDescription}
+
+Return EXACTLY this JSON:
+{
+  "overallMatch": <0-100>,
+  "verdict": "<one sentence hiring recommendation>",
+  "level": "<Junior|Mid|Senior|Lead>",
+  "strongMatches": [
+    { "skill": "<requirement>", "evidence": "<where in resume>" }
+  ],
+  "partialMatches": [
+    { "skill": "<requirement>", "evidence": "<partial evidence>" }
+  ],
+  "gaps": [
+    { "skill": "<missing requirement>", "importance": "<critical|nice-to-have>" }
+  ],
+  "standoutPoints": ["<what makes this candidate interesting>"],
+  "interviewFocus": ["<what to probe given the gaps>"]
+}
+
+Be honest. A 60% match is useful, not a failure.`;
+
+    const raw = await callGroq(sys, msg, 0.3);
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error("No JSON found in response");
+    return JSON.parse(jsonMatch[0]);
+}

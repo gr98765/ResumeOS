@@ -187,3 +187,68 @@ Future directions:
 ---
 
 *Built by Gaurangi Raul · React · Groq · Firebase · D3.js · Vercel · June 2026*
+
+
+
+# ◈ ResumeOS
+**AI-powered resume intelligence — built by [Gaurangi Raul](https://github.com/gr98765)**
+
+> The only resume tool built for the human reading it, not the robot scanning it.
+
+🌐 **Live:** [resume-i4wfziig0-grauls-projects.vercel.app](https://resume-i4wfziig0-grauls-projects.vercel.app)
+
+---
+
+## What it does
+
+Upload a PDF resume and get:
+
+- **Skill Graph** — D3.js force-directed graph, skills clustered by co-occurrence across roles
+- **Bullet Scoring** — every bullet scored across 7 dimensions with STAR-method rewrites
+- **AI Chat** — career coach, bullet rewriter, mock interviewer — all personalised to YOUR resume
+- **Recruiter Link** — shareable URL where recruiters chat with your resume and run JD match analysis
+- **Two interfaces** — candidate dashboard (private) and recruiter view (public, clean, no editing tools)
+
+---
+
+## Stack
+
+`React` `Groq LLM` `Firebase Firestore` `D3.js` `pdf.js` `Vercel` — **total cost: $0**
+
+User-pays API model — users bring their own free Groq key. No server, no billing, unlimited scale.
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/gr98765/ResumeOS.git
+cd ResumeOS
+npm install
+cp .env.example .env  # add your keys
+npm run dev
+```
+
+```bash
+# .env
+VITE_GROQ_API_KEY=gsk_...              # console.groq.com — free, no card
+VITE_FIREBASE_API_KEY=...              # console.firebase.google.com
+VITE_FIREBASE_AUTH_DOMAIN=...
+VITE_FIREBASE_PROJECT_ID=...
+VITE_FIREBASE_APP_ID=...
+```
+
+---
+
+## How it works
+
+```
+PDF → pdf.js (client-side) → Groq LLM → structured JSON
+                                        → Firebase Firestore → /r/:shareId
+                                        → D3.js skill graph
+                                        → AI chat with resume as context
+```
+
+---
+
+*MS Machine Learning, University of Arizona · AI Engineer*

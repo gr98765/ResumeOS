@@ -132,7 +132,7 @@ export default function JDMatcher({ resumeData }) {
             {/* Gaps */}
             {result.gaps?.length > 0 && (
               <div style={styles.section}>
-                <div style={styles.sectionTitle}> Gaps</div>
+                <div style={styles.sectionTitle}>❌ Gaps</div>
                 {result.gaps.map((g, i) => (
                   <div key={i} style={styles.matchItem}>
                     <div style={styles.matchSkill}>
@@ -154,7 +154,7 @@ export default function JDMatcher({ resumeData }) {
             {/* Interview focus */}
             {result.interviewFocus?.length > 0 && (
               <div style={styles.section}>
-                <div style={styles.sectionTitle}> Interview Focus Areas</div>
+                <div style={styles.sectionTitle}>🎯 Interview Focus Areas</div>
                 {result.interviewFocus.map((f, i) => (
                   <div key={i} style={styles.focusItem}>· {f}</div>
                 ))}
