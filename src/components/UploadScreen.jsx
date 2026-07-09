@@ -67,7 +67,7 @@ export default function UploadScreen({ onFileSelect, isLoading, loadingMsg }) {
 
                 <p style={styles.subtext}>
                     Upload your PDF. Get a skill graph, AI chat, bullet rewrites,
-                    mock interviews — all free, all in your browser.
+                    mock interviews all free, all in your browser.
                 </p>
 
                 {/* Drop Zone */}

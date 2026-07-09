@@ -12,7 +12,7 @@ export default function ApiKeyGate({ onKeySubmit }) {
   async function handleSubmit() {
     const trimmed = key.trim();
     if (!trimmed) { setError("Please enter your API key."); return; }
-    if (!trimmed.startsWith("gsk_")) { setError("That doesn't look like a valid Gemini key. It should start with 'gsk_'."); return; }
+    if (!trimmed.startsWith("gsk_")) { setError("That doesn't look like a valid Groq key. It should start with 'gsk_'."); return; }
 
     // Quick validation — test the key with a tiny API call
     setLoading(true);
@@ -60,7 +60,7 @@ export default function ApiKeyGate({ onKeySubmit }) {
           <span style={styles.brandName}>ResumeOS</span>
         </div>
 
-        <h1 style={styles.title}>Enter your Gemini API Key</h1>
+        <h1 style={styles.title}>Enter your Groq API Key</h1>
         <p style={styles.subtitle}>
           ResumeOS uses Groq AI (free, no credit card needed). Get your free API key in 2 minutes.
         </p>
@@ -110,7 +110,7 @@ export default function ApiKeyGate({ onKeySubmit }) {
 
         {/* Privacy note */}
         <p style={styles.privacy}>
-          🔒 Your key is stored only in your browser session — never saved to our servers.
+          🔒 Your key is stored only in your browser session, never saved to our servers.
           It's gone the moment you close this tab.
         </p>
 
@@ -119,8 +119,8 @@ export default function ApiKeyGate({ onKeySubmit }) {
           <div style={styles.infoTitle}>Why do I need my own key?</div>
           <div style={styles.infoText}>
             ResumeOS is a free, open-source portfolio project. Rather than charging users
-            or hiding costs, we let you use your own free Gemini quota directly.
-            Google gives every account 1,500 free requests per day — more than enough.
+            or hiding costs, we let you use your own free Groq quota directly.
+            Groq gives every account 14,400 free requests per day.
           </div>
         </div>
       </div>
