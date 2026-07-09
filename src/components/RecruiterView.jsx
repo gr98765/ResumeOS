@@ -5,6 +5,7 @@
 import { useState, useRef, useEffect } from "react";
 import { recruiterChat } from "../gemini.js";
 import SkillGraph from "./SkillGraph.jsx";
+import JDMatcher from "./JDMatcher.jsx";
 
 export default function RecruiterView({ resumeData, shareId }) {
   const [messages, setMessages] = useState([
@@ -184,6 +185,8 @@ export default function RecruiterView({ resumeData, shareId }) {
               experience={resumeData.experience || []}
             />
           )}
+          {/* JD Matcher */}
+          <JDMatcher resumeData={resumeData} />
 
           {/* Tab: Experience */}
           {activeTab === "experience" && (
