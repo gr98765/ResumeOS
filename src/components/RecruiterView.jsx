@@ -77,7 +77,9 @@ export default function RecruiterView({ resumeData, shareId }) {
       <nav style={styles.nav}>
         <div style={styles.navLeft}>
           <span style={styles.navIcon}>◈</span>
-          <span style={styles.navBrand}>ResumeOS</span>
+          <span style={styles.navName}>ResumeOS</span>
+          <span style={{ fontSize: 11, color: "#3d4a5c", fontFamily: "'DM Mono', monospace", fontWeight: 300, marginLeft: 6 }
+          }>by Gaurangi </span>
           <span style={styles.navDivider}>|</span>
           <span style={styles.navCandidate}>{resumeData.name}</span>
         </div>

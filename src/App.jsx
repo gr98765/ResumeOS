@@ -132,6 +132,8 @@ export default function App() {
         <div style={styles.navBrand}>
           <span style={styles.navIcon}>◈</span>
           <span style={styles.navName}>ResumeOS</span>
+          <span style={{ fontSize: 11, color: "#3d4a5c", fontFamily: "'DM Mono', monospace", fontWeight: 300, marginLeft: 6 }
+          }>by Gaurangi</span>
           <span style={styles.candidateBadge}>My Dashboard</span>
         </div>
 

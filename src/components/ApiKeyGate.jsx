@@ -58,6 +58,7 @@ export default function ApiKeyGate({ onKeySubmit }) {
         <div style={styles.brand}>
           <span style={styles.brandIcon}>◈</span>
           <span style={styles.brandName}>ResumeOS</span>
+          <span style={styles.brandBy}>by Gaurangi </span>
         </div>
 
         <h1 style={styles.title}>Enter your Groq API Key</h1>
@@ -175,6 +176,14 @@ const styles = {
   brandName: {
     color: "#00f5a0", fontFamily: "'DM Mono', monospace",
     fontSize: 13, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase",
+
+  },
+  brandBy: {
+    fontSize: 11,
+    color: "#3d4a5c",
+    fontFamily: "'DM Mono', monospace",
+    fontWeight: 300,
+    marginLeft: 6,
   },
   title: { fontSize: 26, fontWeight: 800, color: "#f0f0f0", margin: "0 0 12px", lineHeight: 1.2 },
   subtitle: {
