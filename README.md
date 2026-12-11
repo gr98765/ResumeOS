@@ -4,8 +4,7 @@
 
 Upload a PDF resume and get an interactive skill graph, bullet-level scoring, AI chat with three modes, and a shareable recruiter link with JD matching, all in the browser.
 
- **Live Demo:** [resumeos.vercel.app](https://resume-5cus2p8qk-grauls-projects.vercel.app/
-  ) *(deploy in progress)*  
+ **Live Demo:** [https://REPLACE_WITH_PRODUCTION_URL](https://REPLACE_WITH_PRODUCTION_URL)
 
 ---
 
@@ -52,7 +51,7 @@ Same truth. Different framing. No fabrication either way.
 
 `React` `Groq LLM` `Firebase Firestore` `D3.js` `pdf.js` `Vercel` — **total cost: $0**
 
-User-pays API model — users bring their own free Groq key. No server, no billing, unlimited scale.
+User-pays API model, users bring their own free Groq key. No server, no billing, unlimited scale.
 
 ---
 
@@ -65,22 +64,15 @@ cp .env.example .env  # add Groq + Firebase keys
 npm run dev
 ```
 
+Run tests: `npm test`
+
 ---
 
-## Environment Variables
+## Limitations
 
-```bash
-# Get free Groq key at console.groq.com 
-VITE_GROQ_API_KEY=gsk_your_key_here
-
-# Get from console.firebase.google.com → Project Settings → Your apps
-VITE_FIREBASE_API_KEY=your_value
-VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_APP_ID=your_app_id
-```
-
-**Users of the live app use their own free Groq key** — entered on first load, stored in sessionStorage only, never sent to any server.
+- **Free-tier rate limits**: Groq's free tier caps requests per minute. If you hit the limit, wait about 60 seconds and retry.
+- **AI-estimated scores**: the Resume Quality Score and JD match are AI-assisted estimates, not real ATS results or hiring guarantees.
+- **Text-based PDFs only**: scanned or image-only PDFs can't be read. PDFs must be under 5 MB.
 
 ---
 

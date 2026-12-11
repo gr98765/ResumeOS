@@ -1,9 +1,11 @@
 // ChatPanel.jsx — The AI chat interface
 // Three modes: General Q&A, Bullet Rewrite, Mock Interview
-// Maintains conversation history so Gemini has context of past messages
+// Maintains conversation history so Groq has context of past messages
 
 import { useState, useRef, useEffect } from "react";
-import { chat, deAIify } from "../gemini.js";
+import { chat } from "../gemini.js";
+import { capInput, MAX_INPUT_CHARS } from "../utils/chat.js";
+import { color, space, text, ui, disabled, chat as chatStyles } from "../theme.js";
 
 export default function ChatPanel({ resumeData }) {
     const [mode, setMode] = useState("general");
@@ -33,26 +35,18 @@ export default function ChatPanel({ resumeData }) {
     }, [mode, resumeData]);
 
 
-    async function sendMessage() {
-        const trimmed = input.trim();
-        if (!trimmed || isTyping) return;
-
-        // Add user message to UI 
-        const newMessages = [...messages, { role: "user", text: trimmed }];
-        setMessages(newMessages);
-        setInput("");
+    // Send the conversation (without earlier error bubbles) to Groq
+    async function runChat(history) {
         setIsTyping(true);
-
         try {
-            // Convert  message format to Gemini's format
-            // Gemini uses "model" instead of "assistant" for AI messages
-            const geminiHistory = newMessages.map((m) => ({
-                role: m.role === "assistant" ? "model" : "user",
-                parts: [{ text: m.text }],
-            }));
+            const apiHistory = history
+                .filter((m) => !m.isError)
+                .map((m) => ({
+                    role: m.role === "assistant" ? "model" : "user",
+                    parts: [{ text: m.text }],
+                }));
 
-            // Call Gemini with the full history + current mode
-            const response = await chat(resumeData, geminiHistory, mode);
+            const response = await chat(resumeData, apiHistory, mode);
 
             setMessages((prev) => [
                 ...prev,
@@ -61,15 +55,29 @@ export default function ChatPanel({ resumeData }) {
         } catch (err) {
             setMessages((prev) => [
                 ...prev,
-                {
-                    role: "assistant",
-                    text: `Error: ${err.message}. Check your API key and quota.`,
-                    isError: true,
-                },
+                { role: "assistant", text: `Error: ${err.message}`, isError: true },
             ]);
         } finally {
             setIsTyping(false);
         }
+    }
+
+    function sendMessage() {
+        const trimmed = capInput(input).trim();
+        if (!trimmed || isTyping) return;
+
+        const newMessages = [...messages, { role: "user", text: trimmed }];
+        setMessages(newMessages);
+        setInput("");
+        runChat(newMessages);
+    }
+
+    // Drop the failed reply and send the same conversation again
+    function retryLast() {
+        if (isTyping) return;
+        const history = messages.filter((m) => !m.isError);
+        setMessages(history);
+        runChat(history);
     }
 
     function handleKeyDown(e) {
@@ -99,50 +107,48 @@ export default function ChatPanel({ resumeData }) {
         ],
     };
 
+    const modes = [
+        { id: "general", label: "Ask" },
+        { id: "rewrite", label: "Rewrite" },
+        { id: "interview", label: "Interview" },
+    ];
+
     return (
-        <div style={styles.wrapper}>
-            {/* Mode Tabs */}
-            <div style={styles.tabs}>
-                {[
-                    { id: "general", label: " Ask Anything" },
-                    { id: "rewrite", label: " Rewrite Bullet" },
-                    { id: "interview", label: " Mock Interview" },
-                ].map((tab) => (
-                    <button
-                        key={tab.id}
-                        style={{
-                            ...styles.tab,
-                            ...(mode === tab.id ? styles.tabActive : {}),
-                        }}
-                        onClick={() => setMode(tab.id)}
-                    >
-                        {tab.label}
-                    </button>
-                ))}
+        <section style={styles.wrapper} aria-label="Resume chat">
+            <div style={styles.header}>
+                <h2 style={text.h2}>Resume chat</h2>
+                <div style={styles.segmented} role="tablist" aria-label="Chat mode">
+                    {modes.map((tab) => (
+                        <button
+                            key={tab.id}
+                            role="tab"
+                            aria-selected={mode === tab.id}
+                            style={{ ...styles.segment, ...(mode === tab.id ? styles.segmentActive : {}) }}
+                            onClick={() => setMode(tab.id)}
+                        >
+                            {tab.label}
+                        </button>
+                    ))}
+                </div>
             </div>
 
             {/* Messages */}
-            <div style={styles.messages}>
+            <div style={styles.messages} aria-live="polite">
+                {messages.length === 0 && (
+                    <p style={text.small}>Ask a question about this resume to get started.</p>
+                )}
                 {messages.map((msg, i) => (
                     <div
                         key={i}
-                        style={{
-                            ...styles.msgRow,
-                            justifyContent:
-                                msg.role === "user" ? "flex-end" : "flex-start",
-                        }}
+                        style={{ display: "flex", justifyContent: msg.role === "user" ? "flex-end" : "flex-start" }}
                     >
-                        {msg.role === "assistant" && (
-                            <div style={styles.avatar}>◈</div>
-                        )}
                         <div
                             style={{
                                 ...styles.bubble,
-                                ...(msg.role === "user"
-                                    ? styles.bubbleUser
-                                    : styles.bubbleAssistant),
+                                ...(msg.role === "user" ? styles.bubbleUser : styles.bubbleAssistant),
                                 ...(msg.isError ? styles.bubbleError : {}),
                             }}
+                            role={msg.isError ? "alert" : undefined}
                         >
                             {/* Render newlines as actual line breaks */}
                             {msg.text.split("\n").map((line, j) => (
@@ -151,17 +157,25 @@ export default function ChatPanel({ resumeData }) {
                                     {j < msg.text.split("\n").length - 1 && <br />}
                                 </span>
                             ))}
+                            {msg.isError && i === messages.length - 1 && (
+                                <div style={{ marginTop: space.sm }}>
+                                    <button
+                                        style={{ ...ui.buttonSecondary, ...disabled(isTyping) }}
+                                        onClick={retryLast}
+                                        disabled={isTyping}
+                                    >
+                                        Retry
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     </div>
                 ))}
 
                 {isTyping && (
-                    <div style={styles.msgRow}>
-                        <div style={styles.avatar}>◈</div>
-                        <div style={{ ...styles.bubble, ...styles.bubbleAssistant }}>
-                            <div style={styles.typing}>
-                                <span /><span /><span />
-                            </div>
+                    <div style={{ display: "flex" }} role="status">
+                        <div style={{ ...styles.bubble, ...styles.bubbleAssistant, color: color.inkSubtle }}>
+                            Thinking…
                         </div>
                     </div>
                 )}
@@ -176,7 +190,7 @@ export default function ChatPanel({ resumeData }) {
                         key={i}
                         style={styles.quickBtn}
                         onClick={() => {
-                            setInput(prompt);
+                            setInput(capInput(prompt));
                         }}
                     >
                         {prompt.length > 40 ? prompt.slice(0, 40) + "…" : prompt}
@@ -185,11 +199,13 @@ export default function ChatPanel({ resumeData }) {
             </div>
 
             {/* Input */}
-            <div style={styles.inputRow}>
+            <div style={styles.inputArea}>
                 <textarea
+                    aria-label="Message"
                     style={styles.textarea}
                     value={input}
-                    onChange={(e) => setInput(e.target.value)}
+                    onChange={(e) => setInput(capInput(e.target.value))}
+                    maxLength={MAX_INPUT_CHARS}
                     onKeyDown={handleKeyDown}
                     placeholder={
                         mode === "rewrite"
@@ -201,181 +217,19 @@ export default function ChatPanel({ resumeData }) {
                     rows={2}
                     disabled={isTyping}
                 />
-                <button
-                    style={{
-                        ...styles.sendBtn,
-                        opacity: isTyping || !input.trim() ? 0.4 : 1,
-                    }}
-                    onClick={sendMessage}
-                    disabled={isTyping || !input.trim()}
-                >
-                    ↑
-                </button>
+                <div style={styles.inputFooter}>
+                    <span style={styles.charCount}>{input.length}/{MAX_INPUT_CHARS}</span>
+                    <button
+                        style={{ ...ui.buttonPrimary, padding: `${space.sm}px ${space.lg}px`, fontSize: 14, ...disabled(isTyping || !input.trim()) }}
+                        onClick={sendMessage}
+                        disabled={isTyping || !input.trim()}
+                    >
+                        {isTyping ? "Sending…" : "Send"}
+                    </button>
+                </div>
             </div>
-
-            <style>{`
-        @keyframes bounce {
-          0%, 80%, 100% { transform: scale(0); }
-          40% { transform: scale(1); }
-        }
-        [data-typing] span {
-          display: inline-block;
-          width: 6px; height: 6px;
-          background: #00f5a0;
-          border-radius: 50%;
-          animation: bounce 1.4s infinite ease-in-out both;
-        }
-        [data-typing] span:nth-child(1) { animation-delay: -0.32s; }
-        [data-typing] span:nth-child(2) { animation-delay: -0.16s; }
-      `}</style>
-        </div>
+        </section>
     );
 }
 
-const styles = {
-    wrapper: {
-        background: "rgba(255,255,255,0.02)",
-        border: "1px solid rgba(255,255,255,0.06)",
-        borderRadius: 16,
-        overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-        height: 520,
-    },
-    tabs: {
-        display: "flex",
-        borderBottom: "1px solid rgba(255,255,255,0.06)",
-    },
-    tab: {
-        flex: 1,
-        padding: "12px 8px",
-        background: "none",
-        border: "none",
-        color: "#4a5568",
-        fontSize: 12,
-        cursor: "pointer",
-        fontFamily: "'DM Mono', monospace",
-        transition: "all 0.15s",
-    },
-    tabActive: {
-        color: "#00f5a0",
-        borderBottom: "2px solid #00f5a0",
-        background: "rgba(0,245,160,0.04)",
-    },
-    messages: {
-        flex: 1,
-        overflowY: "auto",
-        padding: "16px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-        scrollbarWidth: "thin",
-        scrollbarColor: "rgba(255,255,255,0.08) transparent",
-    },
-    msgRow: {
-        display: "flex",
-        gap: 8,
-        alignItems: "flex-end",
-    },
-    avatar: {
-        width: 28,
-        height: 28,
-        borderRadius: "50%",
-        background: "rgba(0,245,160,0.1)",
-        border: "1px solid rgba(0,245,160,0.2)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: 12,
-        color: "#00f5a0",
-        flexShrink: 0,
-    },
-    bubble: {
-        maxWidth: "80%",
-        padding: "10px 14px",
-        borderRadius: 12,
-        fontSize: 13,
-        lineHeight: 1.6,
-        fontFamily: "'DM Mono', monospace",
-        fontWeight: 300,
-    },
-    bubbleUser: {
-        background: "rgba(99,102,241,0.2)",
-        border: "1px solid rgba(99,102,241,0.3)",
-        color: "#c7c9ff",
-        borderBottomRightRadius: 4,
-    },
-    bubbleAssistant: {
-        background: "rgba(255,255,255,0.04)",
-        border: "1px solid rgba(255,255,255,0.08)",
-        color: "#c0cad8",
-        borderBottomLeftRadius: 4,
-    },
-    bubbleError: {
-        background: "rgba(248,113,113,0.1)",
-        border: "1px solid rgba(248,113,113,0.2)",
-        color: "#f87171",
-    },
-    typing: {
-        display: "flex",
-        gap: 4,
-        alignItems: "center",
-        height: 16,
-    },
-    quickPrompts: {
-        display: "flex",
-        gap: 6,
-        padding: "8px 12px",
-        overflowX: "auto",
-        scrollbarWidth: "none",
-        borderTop: "1px solid rgba(255,255,255,0.04)",
-    },
-    quickBtn: {
-        background: "rgba(255,255,255,0.04)",
-        border: "1px solid rgba(255,255,255,0.08)",
-        borderRadius: 20,
-        padding: "4px 12px",
-        fontSize: 11,
-        color: "#6b7280",
-        cursor: "pointer",
-        whiteSpace: "nowrap",
-        fontFamily: "'DM Mono', monospace",
-        transition: "all 0.15s",
-        flexShrink: 0,
-    },
-    inputRow: {
-        display: "flex",
-        gap: 8,
-        padding: "12px",
-        borderTop: "1px solid rgba(255,255,255,0.06)",
-        alignItems: "flex-end",
-    },
-    textarea: {
-        flex: 1,
-        background: "rgba(255,255,255,0.04)",
-        border: "1px solid rgba(255,255,255,0.1)",
-        borderRadius: 10,
-        padding: "10px 14px",
-        color: "#c0cad8",
-        fontSize: 13,
-        fontFamily: "'DM Mono', monospace",
-        resize: "none",
-        outline: "none",
-        lineHeight: 1.5,
-    },
-    sendBtn: {
-        width: 40,
-        height: 40,
-        borderRadius: "50%",
-        background: "#00f5a0",
-        border: "none",
-        color: "#070b14",
-        fontSize: 18,
-        cursor: "pointer",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-        transition: "opacity 0.15s",
-    },
-};
+const styles = chatStyles;

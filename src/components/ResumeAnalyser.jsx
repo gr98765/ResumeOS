@@ -1,22 +1,60 @@
 // ResumeAnalyser.jsx — Multi-dimension bullet scoring with STAR breakdown
 import { useState } from "react";
 import { analyseResume } from "../gemini.js";
-
-const scoreConfig = {
-  strong: { label: "Strong", color: "#00f5a0", bg: "rgba(0,245,160,0.08)", border: "rgba(0,245,160,0.25)" },
-  weak: { label: "Weak", color: "#f59e0b", bg: "rgba(245,158,11,0.08)", border: "rgba(245,158,11,0.3)" },
-  critical: { label: "Critical", color: "#f87171", bg: "rgba(248,113,113,0.08)", border: "rgba(248,113,113,0.3)" },
-};
+import { labelCounts, dimensionStats, dimensionPasses, qualityLabel, THRESHOLDS } from "../utils/scoring.js";
+import { color, font, radius, space, status, text, ui } from "../theme.js";
 
 const dimensionLabels = {
-  actionVerb: "Action Verb",
-  hasMetric: "Has Metric",
-  hasImpact: "Has Impact",
+  actionVerb: "Action verb",
+  hasMetric: "Metric",
+  hasImpact: "Impact",
   isSpecific: "Specific",
-  goodLength: "Good Length",
-  starComplete: "STAR Method",
-  hasBuzzwords: "No Buzzwords",
+  goodLength: "Length",
+  starComplete: "STAR",
+  hasBuzzwords: "No buzzwords",
 };
+
+const dimensionHelp = {
+  actionVerb: "Starts with a strong past-tense verb",
+  hasMetric: "Contains a number, percentage or measurable quantity already in the bullet",
+  hasImpact: "States an outcome or benefit",
+  isSpecific: "Names a tool, technology or concrete task",
+  goodLength: "12-30 words",
+  starComplete: "Both the action and the result are present",
+  hasBuzzwords: "Negative check: passes when there is no vague filler (\"responsible for\", \"team player\", \"hard-working\")",
+};
+
+const qualityTone = (score) => (score >= 70 ? status.strong : score >= 45 ? status.weak : status.critical);
+
+function ScoringInfo() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={styles.infoPanel}>
+      <button style={ui.buttonText} onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        {open ? "Hide" : "Show"} how scoring works
+      </button>
+      {open && (
+        <div style={{ ...ui.stack(space.sm), marginTop: space.md }}>
+          <p style={text.muted}>
+            The AI only answers 7 yes/no checks for each bullet. Everything else is calculated from those checks. One point per check passed:
+          </p>
+          <ul style={styles.infoList}>
+            {Object.keys(dimensionLabels).map(key => (
+              <li key={key}><code style={styles.code}>{key}</code> {dimensionHelp[key]}</li>
+            ))}
+          </ul>
+          <p style={text.muted}>
+            Each bullet's label comes from its points: Strong {THRESHOLDS.strong.min}-{THRESHOLDS.strong.max} · Weak {THRESHOLDS.weak.min}-{THRESHOLDS.weak.max} · Critical {THRESHOLDS.critical.min}-{THRESHOLDS.critical.max}.
+            The overall score is the share of all checks passed across all bullets: points earned ÷ (7 × number of bullets) × 100.
+          </p>
+          <p style={text.muted}>
+            This is an AI-assisted quality estimate, not a real ATS result.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ResumeAnalyser({ resumeData }) {
   const [state, setState] = useState("idle");
@@ -37,295 +75,251 @@ export default function ResumeAnalyser({ resumeData }) {
     }
   }
 
-  const counts = analysis
-    ? analysis.bullets.reduce(
-      (acc, b) => { acc[b.score] = (acc[b.score] || 0) + 1; return acc; },
-      { strong: 0, weak: 0, critical: 0 }
-    )
-    : null;
+  const counts = analysis ? labelCounts(analysis.bullets) : null;
+  const stats = analysis ? dimensionStats(analysis.bullets) : null;
+  const bulletCount = analysis ? analysis.bullets.length : 0;
 
   if (state === "idle") return (
-    <div style={styles.idleWrapper}>
-      <div style={styles.idleLeft}>
-        <div style={styles.idleTitle}>Resume Health Check</div>
-        <div style={styles.idleSub}>
-          Multi-dimension scoring: action verbs, metrics, impact, STAR method, ATS compatibility, buzzword detection.
-        </div>
+    <section style={{ ...ui.card, ...styles.idle }}>
+      <div style={{ ...ui.stack(space.xs), flex: "1 1 260px" }}>
+        <h2 style={text.h2}>Resume quality</h2>
+        <p style={text.muted}>
+          Check every bullet for action verbs, metrics, impact, specificity, length, STAR structure and filler words.
+        </p>
       </div>
-      <button style={styles.analyseBtn} onClick={handleAnalyse}>
-        Analyse My Resume →
+      <button style={ui.buttonPrimary} onClick={handleAnalyse}>
+        Analyse my resume
       </button>
-    </div>
+    </section>
   );
 
   if (state === "loading") return (
-    <div style={styles.loadingBox}>
-      <div style={styles.spinner} />
-      <div style={styles.loadingText}>Scoring every bullet across 7 dimensions...</div>
-      <div style={styles.loadingSub}>Takes about 30 seconds,scoring in batches</div>
-      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-    </div>
+    <section style={{ ...ui.card, ...ui.stack(space.lg) }} aria-busy="true">
+      <div style={ui.stack(space.xs)}>
+        <h2 style={text.h2}>Resume quality</h2>
+        <p style={text.muted} role="status">Checking every bullet against 7 criteria. This takes about 30 seconds.</p>
+      </div>
+      <div style={ui.skeleton(40, 96)} />
+      <div style={ui.stack(space.sm)}>
+        <div style={ui.skeleton(12, "100%")} />
+        <div style={ui.skeleton(12, "85%")} />
+        <div style={ui.skeleton(12, "70%")} />
+      </div>
+    </section>
   );
 
   if (state === "error") return (
-    <div style={styles.errorBox}>
-      <div style={styles.errorText}>⚠️ {errorMsg}</div>
-      <button style={styles.retryBtn} onClick={() => setState("idle")}>Try Again</button>
-    </div>
+    <section style={{ ...ui.card, ...ui.stack(space.md) }}>
+      <h2 style={text.h2}>Resume quality</h2>
+      <p style={ui.errorBox} role="alert">{errorMsg}</p>
+      <div><button style={ui.buttonSecondary} onClick={handleAnalyse}>Retry</button></div>
+    </section>
   );
 
+  if (bulletCount === 0) return (
+    <section style={{ ...ui.card, ...ui.stack(space.md) }}>
+      <h2 style={text.h2}>Resume quality</h2>
+      <p style={text.muted}>No experience bullets were found in this resume, so there is nothing to score.</p>
+      <div><button style={ui.buttonSecondary} onClick={() => setState("idle")}>Back</button></div>
+    </section>
+  );
+
+  const tone = qualityTone(analysis.overallScore);
+
   return (
-    <div style={styles.wrapper}>
+    <div style={ui.stack(space.lg)}>
 
       {/* Score overview */}
-      <div style={styles.overviewCard}>
-        <div style={styles.overviewLeft}>
-          <div style={styles.overviewLabel}>Resume Health</div>
+      <section style={{ ...ui.card, ...ui.stack(space.xl) }}>
+        <div style={styles.overviewHead}>
+          <h2 style={text.h2}>Resume quality</h2>
+          <button style={ui.buttonSecondary} onClick={() => setState("idle")}>Re-run</button>
+        </div>
+
+        <div style={styles.scoreRow}>
           <div style={styles.bigScore}>
             {analysis.overallScore}
             <span style={styles.scoreMax}>/100</span>
           </div>
-          <div style={styles.atsBadge}>ATS Score: {analysis.atsScore}/100</div>
-          <p style={styles.summaryText}>{analysis.summary}</p>
+          <div style={ui.stack(space.xs)}>
+            <span style={{ ...text.h3, color: tone.fg }}>
+              {qualityLabel(analysis.overallScore).replace(/^./, c => c.toUpperCase())}
+            </span>
+            <span style={text.muted}>
+              {counts.strong} strong · {counts.weak} weak · {counts.critical} critical
+              {" "}across {bulletCount} bullets
+            </span>
+          </div>
         </div>
 
-        <div style={styles.overviewRight}>
-          {/* Score bar */}
-          <div style={styles.barTrack}>
-            <div style={{
-              ...styles.barFill,
-              width: `${analysis.overallScore}%`,
-              background: analysis.overallScore >= 70 ? "#00f5a0" : analysis.overallScore >= 45 ? "#f59e0b" : "#f87171",
-            }} />
-          </div>
-
-          {/* Counts */}
-          <div style={styles.countsRow}>
-            {Object.entries(scoreConfig).map(([key, cfg]) => (
-              <div key={key} style={styles.countChip}>
-                <span style={{ ...styles.countBadge, background: cfg.bg, border: `1px solid ${cfg.border}`, color: cfg.color }}>
-                  {cfg.emoji} {counts[key]}
-                </span>
-                <span style={styles.countLabel}>{cfg.label}</span>
+        {/* Dimension stats */}
+        <div>
+          <div style={{ ...text.label, marginBottom: space.sm }}>Bullets passing each check</div>
+          <div style={styles.statsGrid}>
+            {Object.entries(dimensionLabels).map(([key, label]) => (
+              <div key={key} style={styles.statCell}>
+                <span style={styles.statNum}>{stats[key]}<span style={styles.statOf}>/{bulletCount}</span></span>
+                <span style={text.small}>{label}</span>
               </div>
             ))}
           </div>
-
-          {/* Top issues & strengths */}
-          {analysis.topStrengths?.length > 0 && (
-            <div style={styles.insightRow}>
-              <div style={styles.insightLabel}>✅ Strengths</div>
-              {analysis.topStrengths.map((s, i) => (
-                <div key={i} style={{ ...styles.insightItem, color: "#00f5a0" }}>· {s}</div>
-              ))}
-            </div>
-          )}
-          {analysis.topIssues?.length > 0 && (
-            <div style={styles.insightRow}>
-              <div style={styles.insightLabel}>⚠️ Top Issues</div>
-              {analysis.topIssues.map((s, i) => (
-                <div key={i} style={{ ...styles.insightItem, color: "#f59e0b" }}>· {s}</div>
-              ))}
-            </div>
-          )}
         </div>
 
-        <button style={styles.rerunBtn} onClick={() => setState("idle")}>Re-run</button>
-      </div>
-
-      {/* Bullet list */}
-      <div style={styles.sectionLabel}>Bullet-by-Bullet Breakdown</div>
-
-      {analysis.bullets.map((item, i) => {
-        const cfg = scoreConfig[item.score] || scoreConfig.weak;
-        const isOpen = openBullet === i;
-        const wasApplied = applied[i];
-        const dims = item.dimensions || {};
-
-        return (
-          <div key={i} style={{ ...styles.bulletCard, borderColor: isOpen ? cfg.border : "rgba(255,255,255,0.06)" }}>
-
-            {/* Header row */}
-            <div style={styles.bulletRow} onClick={() => setOpenBullet(isOpen ? null : i)}>
-              <span style={{ ...styles.scoreBadge, background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}>
-                {cfg.emoji} {cfg.label}
-              </span>
-              <span style={{ ...styles.bulletText, opacity: wasApplied ? 0.4 : 1, textDecoration: wasApplied ? "line-through" : "none" }}>
-                {item.original}
-              </span>
-              <span style={styles.companyTag}>{item.company}</span>
-              <span style={{ ...styles.arrow, transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }}>↓</span>
-            </div>
-
-            {/* Dimension pills — always visible */}
-            <div style={styles.dimRow}>
-              {Object.entries(dimensionLabels).map(([key, label]) => {
-                // hasBuzzwords: true is BAD, false is good
-                const pass = key === "hasBuzzwords" ? !dims[key] : dims[key];
-                return (
-                  <span key={key} style={{
-                    ...styles.dimPill,
-                    background: pass ? "rgba(0,245,160,0.06)" : "rgba(248,113,113,0.06)",
-                    border: `1px solid ${pass ? "rgba(0,245,160,0.15)" : "rgba(248,113,113,0.15)"}`,
-                    color: pass ? "#4ade80" : "#f87171",
-                  }}>
-                    {pass ? "✓" : "✗"} {label}
-                  </span>
-                );
-              })}
-            </div>
-
-            {/* Expanded drawer */}
-            {isOpen && (
-              <div style={{ ...styles.drawer, borderTop: `1px solid ${cfg.border}` }}>
-
-                {/* Why */}
-                <div style={styles.drawerSection}>
-                  <div style={styles.drawerLabel}>Why {cfg.label}</div>
-                  <div style={styles.drawerText}>{item.reason}</div>
-                </div>
-
-                {/* STAR breakdown */}
-                {item.starBreakdown && (
-                  <div style={styles.drawerSection}>
-                    <div style={styles.drawerLabel}>STAR Breakdown</div>
-                    <div style={styles.starGrid}>
-                      {Object.entries(item.starBreakdown).map(([key, val]) => (
-                        <div key={key} style={styles.starItem}>
-                          <div style={styles.starKey}>{key.toUpperCase()}</div>
-                          <div style={styles.starVal}>{val || "—  not found in bullet"}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Rewrite */}
-                {item.score !== "strong" && (
-                  <div style={styles.drawerSection}>
-                    <div style={styles.drawerLabel}>STAR-Based Rewrite</div>
-                    <div style={styles.rewriteBox}>{item.rewrite}</div>
-                    <button
-                      style={{ ...styles.applyBtn, ...(wasApplied ? styles.applyBtnDone : {}) }}
-                      onClick={() => {
-                        setApplied(prev => ({ ...prev, [i]: true }));
-                        navigator.clipboard.writeText(item.rewrite).catch(() => { });
-                      }}
-                    >
-                      {wasApplied ? "✓ Copied to clipboard" : "Use this rewrite → copies to clipboard"}
-                    </button>
-                  </div>
-                )}
+        {(analysis.topStrengths?.length > 0 || analysis.topIssues?.length > 0) && (
+          <div style={styles.insights}>
+            {analysis.topStrengths?.length > 0 && (
+              <div style={ui.stack(space.xs)}>
+                <h3 style={text.h3}>Strengths</h3>
+                <ul style={styles.list}>
+                  {analysis.topStrengths.map((s, i) => <li key={i} style={text.muted}>{s}</li>)}
+                </ul>
+              </div>
+            )}
+            {analysis.topIssues?.length > 0 && (
+              <div style={ui.stack(space.xs)}>
+                <h3 style={text.h3}>Top issues</h3>
+                <ul style={styles.list}>
+                  {analysis.topIssues.map((s, i) => <li key={i} style={text.muted}>{s}</li>)}
+                </ul>
               </div>
             )}
           </div>
-        );
-      })}
+        )}
+
+        <ScoringInfo />
+      </section>
+
+      {/* Bullet list */}
+      <section style={ui.stack(space.sm)}>
+        <h2 style={{ ...text.h2, marginBottom: space.xs }}>Bullet-by-bullet breakdown</h2>
+
+        {analysis.bullets.map((item, i) => {
+          const cfg = status[item.label] || status.weak;
+          const isOpen = openBullet === i;
+          const wasApplied = applied[i];
+          const dims = item.dimensions || {};
+
+          return (
+            <div key={i} style={{ ...styles.bulletCard, borderColor: isOpen ? color.borderStrong : color.border }}>
+
+              {/* Header row */}
+              <button
+                style={styles.bulletRow}
+                onClick={() => setOpenBullet(isOpen ? null : i)}
+                aria-expanded={isOpen}
+              >
+                <span style={ui.badge(cfg)}>{cfg.label} {item.points}/7</span>
+                <span style={{ ...styles.bulletText, color: wasApplied ? color.inkSubtle : color.ink, textDecoration: wasApplied ? "line-through" : "none" }}>
+                  {item.original}
+                </span>
+                <span style={styles.rowMeta}>
+                  {item.company && <span>{item.company}</span>}
+                  <span aria-hidden="true">{isOpen ? "Hide" : "Details"}</span>
+                </span>
+              </button>
+
+              {/* Dimension checks */}
+              <div style={styles.dimRow}>
+                {Object.entries(dimensionLabels).map(([key, label]) => {
+                  const pass = dimensionPasses(key, dims[key]);
+                  return (
+                    <span key={key} style={{ ...styles.dimPill, color: pass ? color.strong : color.critical }}>
+                      {label}: {pass ? "pass" : "miss"}
+                    </span>
+                  );
+                })}
+              </div>
+
+              {/* Expanded drawer */}
+              {isOpen && (
+                <div style={styles.drawer}>
+
+                  <div style={ui.stack(space.xs)}>
+                    <div style={text.label}>Why {cfg.label.toLowerCase()}</div>
+                    <p style={text.body}>{item.reason || "No reason was given."}</p>
+                  </div>
+
+                  {item.starBreakdown && (
+                    <div style={ui.stack(space.xs)}>
+                      <div style={text.label}>STAR breakdown</div>
+                      <div style={styles.starGrid}>
+                        {Object.entries(item.starBreakdown).map(([key, val]) => (
+                          <div key={key} style={styles.starItem}>
+                            <div style={{ ...text.label, marginBottom: space.xs }}>{key}</div>
+                            <div style={{ ...text.body, fontSize: 14, color: val ? color.ink : color.inkSubtle }}>{val || "Not found in bullet"}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {item.label !== "strong" && (
+                    <div style={ui.stack(space.sm)}>
+                      <div style={text.label}>Suggested rewrite</div>
+                      <div style={styles.rewriteBox}>{item.rewrite}</div>
+                      <div>
+                        <button
+                          style={wasApplied ? { ...ui.buttonSecondary, cursor: "default", color: color.inkMuted } : ui.buttonSecondary}
+                          onClick={() => {
+                            setApplied(prev => ({ ...prev, [i]: true }));
+                            navigator.clipboard.writeText(item.rewrite).catch(() => { });
+                          }}
+                        >
+                          {wasApplied ? "Copied to clipboard" : "Copy rewrite"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
     </div>
   );
 }
 
 const styles = {
-  idleWrapper: {
-    display: "flex", alignItems: "center", justifyContent: "space-between",
-    background: "rgba(0,245,160,0.03)", border: "1px solid rgba(0,245,160,0.12)",
-    borderRadius: 16, padding: "20px 24px", gap: 20, flexWrap: "wrap",
+  idle: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.lg, flexWrap: "wrap" },
+  overviewHead: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.md, flexWrap: "wrap" },
+  scoreRow: { display: "flex", alignItems: "center", gap: space.xl, flexWrap: "wrap" },
+  bigScore: { fontFamily: font.display, fontSize: 64, fontWeight: 600, lineHeight: 1, color: color.ink, fontVariantNumeric: "tabular-nums" },
+  scoreMax: { fontFamily: font.mono, fontSize: 18, color: color.inkSubtle, marginLeft: 4 },
+  statsGrid: {
+    display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
+    border: `1px solid ${color.border}`, borderRadius: radius.sm, overflow: "hidden",
+    gap: 1, background: color.border,
   },
-  idleLeft: { flex: 1 },
-  idleTitle: { fontSize: 16, fontWeight: 700, color: "#e2e8f0", fontFamily: "'Syne', sans-serif", marginBottom: 6 },
-  idleSub: { fontSize: 12, color: "#6b7280", fontFamily: "'DM Mono', monospace", fontWeight: 300, lineHeight: 1.5 },
-  analyseBtn: {
-    background: "#00f5a0", border: "none", borderRadius: 10, padding: "12px 24px",
-    color: "#070b14", fontSize: 14, fontWeight: 700, cursor: "pointer",
-    fontFamily: "'DM Mono', monospace", whiteSpace: "nowrap",
-  },
-  loadingBox: {
-    display: "flex", flexDirection: "column", alignItems: "center", gap: 12,
-    padding: "40px", background: "rgba(255,255,255,0.02)",
-    border: "1px solid rgba(255,255,255,0.06)", borderRadius: 16,
-  },
-  spinner: {
-    width: 32, height: 32, border: "2px solid rgba(0,245,160,0.2)",
-    borderTop: "2px solid #00f5a0", borderRadius: "50%",
-    animation: "spin 0.8s linear infinite",
-  },
-  loadingText: { color: "#00f5a0", fontSize: 14, fontFamily: "'DM Mono', monospace" },
-  loadingSub: { color: "#3d4a5c", fontSize: 12, fontFamily: "'DM Mono', monospace" },
-  errorBox: {
-    display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "32px",
-    background: "rgba(248,113,113,0.05)", border: "1px solid rgba(248,113,113,0.2)", borderRadius: 16,
-  },
-  errorText: { color: "#f87171", fontSize: 13, fontFamily: "'DM Mono', monospace" },
-  retryBtn: {
-    background: "none", border: "1px solid rgba(248,113,113,0.3)", borderRadius: 8,
-    padding: "8px 16px", color: "#f87171", fontSize: 12, cursor: "pointer",
-    fontFamily: "'DM Mono', monospace",
-  },
-  wrapper: { display: "flex", flexDirection: "column", gap: 10 },
-  overviewCard: {
-    background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
-    borderRadius: 16, padding: "20px 24px", display: "flex", gap: 24, flexWrap: "wrap", alignItems: "flex-start",
-  },
-  overviewLeft: { minWidth: 140 },
-  overviewLabel: { fontSize: 11, color: "#00f5a0", fontFamily: "'DM Mono', monospace", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 6 },
-  bigScore: { fontSize: 52, fontWeight: 800, color: "#f0f0f0", fontFamily: "'Syne', sans-serif", lineHeight: 1, marginBottom: 6 },
-  scoreMax: { fontSize: 22, color: "#3d4a5c", fontWeight: 400 },
-  atsBadge: {
-    display: "inline-block", background: "rgba(99,102,241,0.1)", border: "1px solid rgba(99,102,241,0.2)",
-    borderRadius: 20, padding: "3px 10px", fontSize: 11, color: "#a5b4fc",
-    fontFamily: "'DM Mono', monospace", marginBottom: 10,
-  },
-  summaryText: { color: "#6b7280", fontSize: 12, lineHeight: 1.6, fontFamily: "'DM Mono', monospace", fontWeight: 300, maxWidth: 220, margin: 0 },
-  overviewRight: { flex: 1, minWidth: 200 },
-  barTrack: { height: 6, background: "rgba(255,255,255,0.06)", borderRadius: 3, overflow: "hidden", marginBottom: 16, marginTop: 8 },
-  barFill: { height: "100%", borderRadius: 3, transition: "width 1s ease" },
-  countsRow: { display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 16 },
-  countChip: { display: "flex", alignItems: "center", gap: 8 },
-  countBadge: { borderRadius: 20, padding: "3px 10px", fontSize: 12, fontFamily: "'DM Mono', monospace", fontWeight: 700 },
-  countLabel: { fontSize: 12, color: "#4a5568", fontFamily: "'DM Mono', monospace" },
-  insightRow: { marginBottom: 10 },
-  insightLabel: { fontSize: 11, fontWeight: 700, color: "#4a5568", fontFamily: "'DM Mono', monospace", marginBottom: 4 },
-  insightItem: { fontSize: 12, fontFamily: "'DM Mono', monospace", fontWeight: 300, marginBottom: 2 },
-  rerunBtn: {
-    background: "none", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8,
-    padding: "6px 14px", color: "#4a5568", fontSize: 11, cursor: "pointer",
-    fontFamily: "'DM Mono', monospace", alignSelf: "flex-start",
-  },
-  sectionLabel: {
-    fontSize: 11, fontWeight: 700, color: "#00f5a0", fontFamily: "'DM Mono', monospace",
-    letterSpacing: "0.1em", textTransform: "uppercase",
-  },
+  statCell: { background: color.surface, padding: `${space.md}px ${space.md}px`, display: "flex", flexDirection: "column", gap: 2 },
+  statNum: { fontFamily: font.mono, fontSize: 18, fontWeight: 600, color: color.ink, fontVariantNumeric: "tabular-nums" },
+  statOf: { fontSize: 13, fontWeight: 400, color: color.inkSubtle },
+  insights: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: space.xl },
+  list: { margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: space.xs },
+  infoPanel: { borderTop: `1px solid ${color.border}`, paddingTop: space.lg },
+  infoList: { ...text.muted, margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: space.xs },
+  code: { fontFamily: font.mono, fontSize: 13, color: color.ink, background: color.surfaceMuted, borderRadius: 4, padding: "1px 5px", marginRight: 4 },
   bulletCard: {
-    background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
-    borderRadius: 10, overflow: "hidden", transition: "border-color 0.15s",
+    background: color.surface, border: `1px solid ${color.border}`,
+    borderRadius: radius.sm, overflow: "hidden", transition: "border-color 0.15s",
   },
   bulletRow: {
-    display: "flex", alignItems: "center", gap: 10, padding: "12px 14px",
-    cursor: "pointer", flexWrap: "wrap",
+    width: "100%", display: "flex", alignItems: "flex-start", gap: space.md, flexWrap: "wrap",
+    padding: `${space.md}px ${space.lg}px`, background: "none", border: "none",
+    textAlign: "left", cursor: "pointer", fontFamily: font.body,
   },
-  scoreBadge: { borderRadius: 20, padding: "3px 10px", fontSize: 11, fontFamily: "'DM Mono', monospace", fontWeight: 700, flexShrink: 0 },
-  bulletText: { flex: 1, fontSize: 13, color: "#c0cad8", fontFamily: "'DM Mono', monospace", fontWeight: 300, lineHeight: 1.5, minWidth: 0 },
-  companyTag: { fontSize: 11, color: "#3d4a5c", fontFamily: "'DM Mono', monospace", flexShrink: 0 },
-  arrow: { color: "#3d4a5c", fontSize: 12, transition: "transform 0.2s", flexShrink: 0 },
-  dimRow: { display: "flex", flexWrap: "wrap", gap: 6, padding: "0 14px 12px" },
-  dimPill: { borderRadius: 20, padding: "2px 10px", fontSize: 10, fontFamily: "'DM Mono', monospace" },
-  drawer: { padding: "14px", display: "flex", flexDirection: "column", gap: 14 },
-  drawerSection: { display: "flex", flexDirection: "column", gap: 6 },
-  drawerLabel: { fontSize: 11, fontWeight: 700, color: "#4a5568", fontFamily: "'DM Mono', monospace", letterSpacing: "0.08em", textTransform: "uppercase" },
-  drawerText: { fontSize: 13, color: "#8892a4", fontFamily: "'DM Mono', monospace", fontWeight: 300, lineHeight: 1.6 },
-  starGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 },
-  starItem: { background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8, padding: "8px 12px" },
-  starKey: { fontSize: 10, fontWeight: 700, color: "#6366f1", fontFamily: "'DM Mono', monospace", letterSpacing: "0.1em", marginBottom: 4 },
-  starVal: { fontSize: 12, color: "#8892a4", fontFamily: "'DM Mono', monospace", fontWeight: 300, lineHeight: 1.4 },
+  bulletText: { flex: "1 1 240px", fontSize: 15, lineHeight: 1.6, minWidth: 0 },
+  rowMeta: { display: "flex", gap: space.md, fontSize: 13, color: color.inkSubtle, whiteSpace: "nowrap" },
+  dimRow: { display: "flex", flexWrap: "wrap", gap: `${space.xs}px ${space.md}px`, padding: `0 ${space.lg}px ${space.md}px` },
+  dimPill: { fontFamily: font.mono, fontSize: 12 },
+  drawer: {
+    borderTop: `1px solid ${color.border}`, padding: space.lg,
+    display: "flex", flexDirection: "column", gap: space.lg, background: color.bg,
+  },
+  starGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: space.sm },
+  starItem: { background: color.surface, border: `1px solid ${color.border}`, borderRadius: radius.sm, padding: `${space.sm + 2}px ${space.md}px` },
   rewriteBox: {
-    background: "rgba(0,245,160,0.04)", border: "1px solid rgba(0,245,160,0.15)",
-    borderRadius: 8, padding: "10px 14px", fontSize: 13, color: "#c0cad8",
-    fontFamily: "'DM Mono', monospace", fontWeight: 300, lineHeight: 1.6,
+    ...text.body, background: color.surface, border: `1px solid ${color.border}`,
+    borderLeft: `3px solid ${color.accent}`, borderRadius: radius.sm, padding: `${space.md}px ${space.lg}px`,
   },
-  applyBtn: {
-    background: "rgba(0,245,160,0.1)", border: "1px solid rgba(0,245,160,0.2)",
-    borderRadius: 8, padding: "8px 14px", color: "#00f5a0", fontSize: 12,
-    cursor: "pointer", fontFamily: "'DM Mono', monospace", alignSelf: "flex-start",
-  },
-  applyBtnDone: { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "#4a5568", cursor: "default" },
 };

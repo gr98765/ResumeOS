@@ -16,6 +16,7 @@ import {
     getDoc,
     serverTimestamp,
 } from "firebase/firestore";
+import { generateShareId } from "./utils/shareId.js";
 
 // ── Firebase config from .env 
 const firebaseConfig = {
@@ -97,16 +98,4 @@ export async function isCurrentUserOwner(shareId) {
     if (!snap.exists()) return false;
 
     return snap.data().ownerId === user.uid;
-}
-
-// ── PRIVATE: generateShareId 
-// Generates a short, URL-safe random ID like "xK9mP2"
-function generateShareId(length = 6) {
-    const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    // ^ removed confusable chars: 0/O, 1/l/I
-    let id = "";
-    for (let i = 0; i < length; i++) {
-        id += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return id;
 }

@@ -4,8 +4,12 @@
 
 import { useState, useRef, useEffect } from "react";
 import { recruiterChat } from "../gemini.js";
+import { capInput, MAX_INPUT_CHARS } from "../utils/chat.js";
 import SkillGraph from "./SkillGraph.jsx";
 import JDMatcher from "./JDMatcher.jsx";
+import Brand from "./Brand.jsx";
+import { color, font, layout, space, text, ui, disabled, chat as chatStyles } from "../theme.js";
+import { useIsNarrow } from "../useMediaQuery.js";
 
 export default function RecruiterView({ resumeData, shareId }) {
   const [messages, setMessages] = useState([
@@ -18,36 +22,50 @@ export default function RecruiterView({ resumeData, shareId }) {
   const [isTyping, setIsTyping] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
   const bottomRef = useRef(null);
+  const isNarrow = useIsNarrow();
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  async function sendMessage() {
-    const trimmed = input.trim();
-    if (!trimmed || isTyping) return;
-
-    const newMessages = [...messages, { role: "user", text: trimmed }];
-    setMessages(newMessages);
-    setInput("");
+  async function runChat(history) {
     setIsTyping(true);
-
     try {
-      const history = newMessages.map(m => ({
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.text }],
-      }));
-      const response = await recruiterChat(resumeData, history);
+      const apiHistory = history
+        .filter(m => !m.isError)
+        .map(m => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.text }],
+        }));
+      const response = await recruiterChat(resumeData, apiHistory);
       setMessages(prev => [...prev, { role: "assistant", text: response }]);
     } catch (err) {
       setMessages(prev => [...prev, {
         role: "assistant",
-        text: `⚠️ ${err.message}`,
+        text: err.message,
         isError: true,
       }]);
     } finally {
       setIsTyping(false);
     }
+  }
+
+  function sendMessage() {
+    const trimmed = capInput(input).trim();
+    if (!trimmed || isTyping) return;
+
+    const newMessages = [...messages, { role: "user", text: trimmed }];
+    setMessages(newMessages);
+    setInput("");
+    runChat(newMessages);
+  }
+
+  // Drop the failed reply and send the same conversation again
+  function retryLast() {
+    if (isTyping) return;
+    const history = messages.filter(m => !m.isError);
+    setMessages(history);
+    runChat(history);
   }
 
   function handleKeyDown(e) {
@@ -70,385 +88,226 @@ export default function RecruiterView({ resumeData, shareId }) {
     return exp.length > 0 ? `${exp.length} roles` : "—";
   })();
 
+  const firstName = resumeData.name?.split(" ")[0] || "the candidate";
+  const experience = resumeData.experience || [];
+  const skills = resumeData.skills || [];
+  const latest = experience[0];
+  const headline = latest ? [latest.title, latest.company].filter(Boolean).join(" · ") : "";
+  const contact = [resumeData.location, resumeData.email, resumeData.phone].filter(Boolean);
+  const showGraph = activeTab === "graph";
+
   return (
-    <div style={styles.page}>
-      <div style={styles.grid} />
+    <div style={ui.page}>
+      <Brand tag="Recruiter view" />
 
-      {/* Nav */}
-      <nav style={styles.nav}>
-        <div style={styles.navLeft}>
-          <span style={styles.navIcon}>◈</span>
-          <span style={styles.navName}>ResumeOS</span>
-          <span style={{ fontSize: 11, color: "#3d4a5c", fontFamily: "'DM Mono', monospace", fontWeight: 300, marginLeft: 6 }
-          }>by Gaurangi </span>
-          <span style={styles.navDivider}>|</span>
-          <span style={styles.navCandidate}>{resumeData.name}</span>
-        </div>
-        <div style={styles.recruiterBadge}>👔 Recruiter View</div>
-      </nav>
+      <main style={ui.container}>
+        <div style={{ ...styles.columns, gridTemplateColumns: isNarrow ? "minmax(0, 1fr)" : `minmax(0, 1fr) ${layout.sidebar}px` }}>
 
-      <main style={styles.main}>
-        {/* LEFT — Candidate Info */}
-        <div style={styles.leftCol}>
+          {/* LEFT — Profile */}
+          <article style={ui.stack(space.xxl)}>
 
-          {/* Hero card */}
-          <div style={styles.heroCard}>
-            <div style={styles.avatar}>
-              {resumeData.name?.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()}
-            </div>
-            <div style={styles.heroInfo}>
-              <div style={styles.heroName}>{resumeData.name}</div>
-              {resumeData.location && <div style={styles.heroMeta}>📍 {resumeData.location}</div>}
-              {resumeData.email && <div style={styles.heroMeta}>✉️ {resumeData.email}</div>}
-            </div>
-          </div>
+            {/* Header */}
+            <header style={ui.stack(space.sm)}>
+              <h1 style={text.h1}>{resumeData.name}</h1>
+              {headline && <p style={{ ...text.body, fontSize: 17, color: color.inkMuted }}>{headline}</p>}
+              {contact.length > 0 && (
+                <p style={styles.contact}>
+                  {contact.map((c, i) => (
+                    <span key={i}>{i > 0 && <span style={styles.sep} aria-hidden="true">·</span>}{c}</span>
+                  ))}
+                </p>
+              )}
+            </header>
 
-          {/* Quick stats */}
-          <div style={styles.statsRow}>
-            {[
-              { label: "Roles", value: resumeData.experience?.length || 0 },
-              { label: "Skills", value: resumeData.skills?.length || 0 },
-              { label: "Projects", value: resumeData.projects?.length || 0 },
-              { label: "Education", value: resumeData.education?.length || 0 },
-            ].map((s, i) => (
-              <div key={i} style={styles.statCard}>
-                <div style={styles.statValue}>{s.value}</div>
-                <div style={styles.statLabel}>{s.label}</div>
+            {/* Summary */}
+            <section style={styles.section}>
+              <h2 style={text.h2}>Summary</h2>
+              {resumeData.summary
+                ? <p style={{ ...text.body, maxWidth: 680 }}>{resumeData.summary}</p>
+                : <p style={text.muted}>No summary in this resume.</p>}
+            </section>
+
+            {/* Skills */}
+            <section style={styles.section}>
+              <div style={styles.sectionHead}>
+                <h2 style={text.h2}>Skills</h2>
+                {skills.length > 0 && (
+                  <button style={ui.buttonText} onClick={() => setActiveTab(showGraph ? "overview" : "graph")} aria-expanded={showGraph}>
+                    {showGraph ? "Hide skill graph" : "Show skill graph"}
+                  </button>
+                )}
               </div>
-            ))}
-          </div>
+              {skills.length === 0
+                ? <p style={text.muted}>No skills listed.</p>
+                : (
+                  <div style={styles.pills}>
+                    {skills.map((s, i) => <span key={i} style={ui.pill}>{s}</span>)}
+                  </div>
+                )}
+              {showGraph && <SkillGraph skills={skills} experience={experience} />}
+            </section>
 
-          {/* Summary */}
-          <div style={styles.card}>
-            <div style={styles.cardLabel}>Summary</div>
-            <p style={styles.summaryText}>{resumeData.summary}</p>
-          </div>
+            {/* Experience timeline */}
+            <section style={styles.section}>
+              <h2 style={text.h2}>Experience</h2>
+              {experience.length === 0
+                ? <p style={text.muted}>No experience entries in this resume.</p>
+                : (
+                  <ol style={styles.timeline}>
+                    {experience.map((exp, i) => (
+                      <li key={i} style={styles.timelineItem}>
+                        <span style={styles.timelineDot} aria-hidden="true" />
+                        <div style={styles.expHeader}>
+                          <div style={{ minWidth: 0 }}>
+                            <h3 style={text.h3}>{exp.title}</h3>
+                            <div style={text.muted}>{exp.company}</div>
+                          </div>
+                          {exp.duration && <span style={styles.duration}>{exp.duration}</span>}
+                        </div>
+                        {(exp.bullets || []).length > 0 && (
+                          <ul style={styles.bullets}>
+                            {exp.bullets.map((b, j) => <li key={j} style={text.body}>{b}</li>)}
+                          </ul>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+            </section>
 
-          {/* Tabs */}
-          <div style={styles.tabRow}>
-            {["overview", "graph", "experience"].map(t => (
-              <button
-                key={t}
-                style={{ ...styles.tab, ...(activeTab === t ? styles.tabActive : {}) }}
-                onClick={() => setActiveTab(t)}
-              >
-                {t.charAt(0).toUpperCase() + t.slice(1)}
-              </button>
-            ))}
-          </div>
+            {/* Projects */}
+            {resumeData.projects?.length > 0 && (
+              <section style={styles.section}>
+                <h2 style={text.h2}>Projects</h2>
+                <div style={ui.stack(space.lg)}>
+                  {resumeData.projects.map((p, i) => (
+                    <div key={i} style={ui.stack(space.xs)}>
+                      <h3 style={text.h3}>{p.name}</h3>
+                      {p.description && <p style={text.body}>{p.description}</p>}
+                      {(p.tech || []).length > 0 && (
+                        <p style={styles.tech}>{p.tech.join(" · ")}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
 
-          {/* Tab: Overview = top skills */}
-          {activeTab === "overview" && (
-            <div style={styles.card}>
-              <div style={styles.cardLabel}>Top Skills</div>
-              <div style={styles.skillsGrid}>
-                {(resumeData.skills || []).map((s, i) => (
-                  <span key={i} style={styles.skillPill}>{s}</span>
+            {/* Education */}
+            {resumeData.education?.length > 0 && (
+              <section style={styles.section}>
+                <h2 style={text.h2}>Education</h2>
+                <div style={ui.stack(space.md)}>
+                  {resumeData.education.map((edu, i) => (
+                    <div key={i}>
+                      <h3 style={text.h3}>{edu.degree}</h3>
+                      <div style={text.muted}>{edu.institution}{edu.year && ` · ${edu.year}`}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </article>
+
+          {/* RIGHT — Chat and JD match */}
+          <aside style={ui.stack(space.xl)}>
+            <section style={chatStyles.wrapper} aria-label={`Ask about ${firstName}`}>
+              <div style={chatStyles.header}>
+                <h2 style={text.h2}>Ask about {firstName}</h2>
+                <p style={text.small}>Answers come only from the resume. If it isn't there, the assistant says so.</p>
+              </div>
+
+              <div style={chatStyles.messages} aria-live="polite">
+                {messages.map((msg, i) => (
+                  <div key={i} style={{ display: "flex", justifyContent: msg.role === "user" ? "flex-end" : "flex-start" }}>
+                    <div
+                      style={{
+                        ...chatStyles.bubble,
+                        ...(msg.role === "user" ? chatStyles.bubbleUser : chatStyles.bubbleAssistant),
+                        ...(msg.isError ? chatStyles.bubbleError : {}),
+                      }}
+                      role={msg.isError ? "alert" : undefined}
+                    >
+                      {msg.text.split("\n").map((line, j) => (
+                        <span key={j}>{line}{j < msg.text.split("\n").length - 1 && <br />}</span>
+                      ))}
+                      {msg.isError && i === messages.length - 1 && (
+                        <div style={{ marginTop: space.sm }}>
+                          <button style={{ ...ui.buttonSecondary, ...disabled(isTyping) }} onClick={retryLast} disabled={isTyping}>
+                            Retry
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                {isTyping && (
+                  <div style={{ display: "flex" }} role="status">
+                    <div style={{ ...chatStyles.bubble, ...chatStyles.bubbleAssistant, color: color.inkSubtle }}>Thinking…</div>
+                  </div>
+                )}
+                <div ref={bottomRef} />
+              </div>
+
+              <div style={chatStyles.quickPrompts}>
+                {quickQuestions.map((q, i) => (
+                  <button key={i} style={chatStyles.quickBtn} onClick={() => setInput(capInput(q))}>
+                    {q.length > 38 ? q.slice(0, 38) + "…" : q}
+                  </button>
                 ))}
               </div>
 
-              {resumeData.education?.length > 0 && (
-                <>
-                  <div style={styles.cardLabel2}>Education</div>
-                  {resumeData.education.map((edu, i) => (
-                    <div key={i} style={styles.eduItem}>
-                      <div style={styles.eduDegree}>{edu.degree}</div>
-                      <div style={styles.eduSchool}>{edu.institution}{edu.year && ` · ${edu.year}`}</div>
-                    </div>
-                  ))}
-                </>
-              )}
-
-              {resumeData.projects?.length > 0 && (
-                <>
-                  <div style={styles.cardLabel2}>Notable Projects</div>
-                  {resumeData.projects.map((p, i) => (
-                    <div key={i} style={styles.projectItem}>
-                      <div style={styles.projectName}>{p.name}</div>
-                      <div style={styles.projectDesc}>{p.description}</div>
-                      <div style={styles.projectTech}>
-                        {(p.tech || []).map((t, j) => (
-                          <span key={j} style={styles.techTag}>{t}</span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Tab: Skill Graph */}
-          {activeTab === "graph" && (
-            <SkillGraph
-              skills={resumeData.skills || []}
-              experience={resumeData.experience || []}
-            />
-          )}
-          {/* JD Matcher */}
-          <JDMatcher resumeData={resumeData} />
-
-          {/* Tab: Experience */}
-          {activeTab === "experience" && (
-            <div style={styles.card}>
-              {(resumeData.experience || []).map((exp, i) => (
-                <div key={i}>
-                  <div style={styles.expHeader}>
-                    <div>
-                      <div style={styles.expTitle}>{exp.title}</div>
-                      <div style={styles.expCompany}>{exp.company}</div>
-                    </div>
-                    <div style={styles.expDuration}>{exp.duration}</div>
-                  </div>
-                  <ul style={styles.bullets}>
-                    {(exp.bullets || []).map((b, j) => (
-                      <li key={j} style={styles.bullet}>{b}</li>
-                    ))}
-                  </ul>
-                  {i < resumeData.experience.length - 1 && <div style={styles.divider} />}
+              <div style={chatStyles.inputArea}>
+                <textarea
+                  aria-label="Question"
+                  style={chatStyles.textarea}
+                  value={input}
+                  onChange={e => setInput(capInput(e.target.value))}
+                  maxLength={MAX_INPUT_CHARS}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Ask anything about this candidate…"
+                  rows={2}
+                  disabled={isTyping}
+                />
+                <div style={chatStyles.inputFooter}>
+                  <span style={chatStyles.charCount}>{input.length}/{MAX_INPUT_CHARS}</span>
+                  <button
+                    style={{ ...ui.buttonPrimary, padding: `${space.sm}px ${space.lg}px`, fontSize: 14, ...disabled(isTyping || !input.trim()) }}
+                    onClick={sendMessage}
+                    disabled={isTyping || !input.trim()}
+                  >
+                    {isTyping ? "Sending…" : "Send"}
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+              </div>
+            </section>
 
-        {/* RIGHT — Recruiter Chat */}
-        <div style={styles.rightCol}>
-          <div style={styles.chatWrapper}>
-            <div style={styles.chatHeader}>
-              <div style={styles.chatTitle}>Ask about {resumeData.name.split(" ")[0]}</div>
-              <div style={styles.chatSubtitle}>AI answers are honest and grounded in the actual resume</div>
-            </div>
+            <JDMatcher resumeData={resumeData} />
 
-            {/* Messages */}
-            <div style={styles.messages}>
-              {messages.map((msg, i) => (
-                <div key={i} style={{
-                  ...styles.msgRow,
-                  justifyContent: msg.role === "user" ? "flex-end" : "flex-start",
-                }}>
-                  {msg.role === "assistant" && <div style={styles.aiAvatar}>◈</div>}
-                  <div style={{
-                    ...styles.bubble,
-                    ...(msg.role === "user" ? styles.bubbleUser : styles.bubbleAI),
-                    ...(msg.isError ? styles.bubbleError : {}),
-                  }}>
-                    {msg.text.split("\n").map((line, j) => (
-                      <span key={j}>{line}{j < msg.text.split("\n").length - 1 && <br />}</span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-
-              {isTyping && (
-                <div style={styles.msgRow}>
-                  <div style={styles.aiAvatar}>◈</div>
-                  <div style={{ ...styles.bubble, ...styles.bubbleAI }}>
-                    <div style={styles.typingDots}>
-                      <span style={{ ...styles.dot, animationDelay: "0s" }} />
-                      <span style={{ ...styles.dot, animationDelay: "0.2s" }} />
-                      <span style={{ ...styles.dot, animationDelay: "0.4s" }} />
-                    </div>
-                  </div>
-                </div>
-              )}
-              <div ref={bottomRef} />
-            </div>
-
-            {/* Quick questions */}
-            <div style={styles.quickRow}>
-              {quickQuestions.map((q, i) => (
-                <button key={i} style={styles.quickBtn} onClick={() => setInput(q)}>
-                  {q.length > 38 ? q.slice(0, 38) + "…" : q}
-                </button>
-              ))}
-            </div>
-
-            {/* Input */}
-            <div style={styles.inputRow}>
-              <textarea
-                style={styles.textarea}
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Ask anything about this candidate..."
-                rows={2}
-                disabled={isTyping}
-              />
-              <button
-                style={{ ...styles.sendBtn, opacity: isTyping || !input.trim() ? 0.4 : 1 }}
-                onClick={sendMessage}
-                disabled={isTyping || !input.trim()}
-              >↑</button>
-            </div>
-          </div>
-
-          {/* Powered by note */}
-          <div style={styles.poweredBy}>
-            ◈ ResumeOS · AI answers are grounded in verified resume data only
-          </div>
+            <p style={text.small}>ResumeOS · AI answers are grounded in the resume shown on this page.</p>
+          </aside>
         </div>
       </main>
-
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Mono:wght@300;400&display=swap');
-        * { box-sizing: border-box; }
-        body { margin: 0; background: #070b14; }
-        ::-webkit-scrollbar { width: 4px; }
-        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
-        @keyframes bounce {
-          0%,80%,100% { transform: scale(0); }
-          40% { transform: scale(1); }
-        }
-      `}</style>
     </div>
   );
 }
 
 const styles = {
-  page: { minHeight: "100vh", background: "#070b14", fontFamily: "'Syne', sans-serif", position: "relative" },
-  grid: {
-    position: "fixed", inset: 0,
-    backgroundImage: `linear-gradient(rgba(99,102,241,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(99,102,241,0.03) 1px,transparent 1px)`,
-    backgroundSize: "40px 40px", pointerEvents: "none", zIndex: 0,
+  columns: { display: "grid", gap: space.xxl, alignItems: "start" },
+  contact: { ...text.small, fontSize: 14, color: color.inkMuted, display: "flex", flexWrap: "wrap", overflowWrap: "anywhere" },
+  sep: { margin: `0 ${space.sm}px`, color: color.inkSubtle },
+  section: { ...ui.stack(space.md), paddingTop: space.xl, borderTop: `1px solid ${color.border}` },
+  sectionHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: space.md, flexWrap: "wrap" },
+  pills: { display: "flex", flexWrap: "wrap", gap: space.sm },
+  timeline: { listStyle: "none", margin: 0, padding: 0, borderLeft: `1px solid ${color.borderStrong}`, marginLeft: 5 },
+  timelineItem: { position: "relative", paddingLeft: space.xl, paddingBottom: space.xl },
+  timelineDot: {
+    position: "absolute", left: -6, top: 6, width: 11, height: 11, borderRadius: "50%",
+    background: color.surface, border: `2px solid ${color.accent}`,
   },
-  nav: {
-    position: "sticky", top: 0, zIndex: 10,
-    display: "flex", alignItems: "center", justifyContent: "space-between",
-    padding: "12px 24px",
-    background: "rgba(7,11,20,0.9)", backdropFilter: "blur(12px)",
-    borderBottom: "1px solid rgba(255,255,255,0.06)",
-  },
-  navLeft: { display: "flex", alignItems: "center", gap: 10 },
-  navIcon: { color: "#00f5a0", fontSize: 16 },
-  navBrand: { color: "#00f5a0", fontFamily: "'DM Mono', monospace", fontSize: 13, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" },
-  navDivider: { color: "#2d3748", fontSize: 16 },
-  navCandidate: { color: "#8892a4", fontSize: 13, fontFamily: "'DM Mono', monospace" },
-  recruiterBadge: {
-    background: "rgba(99,102,241,0.1)", border: "1px solid rgba(99,102,241,0.2)",
-    borderRadius: 20, padding: "4px 12px", fontSize: 11, color: "#a5b4fc",
-    fontFamily: "'DM Mono', monospace",
-  },
-  main: {
-    position: "relative", zIndex: 1,
-    display: "grid", gridTemplateColumns: "1fr 400px",
-    gap: 20, padding: "20px 24px",
-    maxWidth: 1400, margin: "0 auto",
-  },
-  leftCol: { display: "flex", flexDirection: "column", gap: 14, minWidth: 0 },
-  rightCol: { display: "flex", flexDirection: "column", gap: 10 },
-  heroCard: {
-    background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
-    borderRadius: 16, padding: "20px 24px", display: "flex", alignItems: "center", gap: 16,
-  },
-  avatar: {
-    width: 56, height: 56, borderRadius: "50%",
-    background: "linear-gradient(135deg, #00f5a0, #6366f1)",
-    display: "flex", alignItems: "center", justifyContent: "center",
-    fontSize: 20, fontWeight: 800, color: "#070b14", flexShrink: 0,
-  },
-  heroInfo: { flex: 1 },
-  heroName: { fontSize: 22, fontWeight: 800, color: "#f0f0f0", marginBottom: 4 },
-  heroMeta: { fontSize: 13, color: "#6b7280", fontFamily: "'DM Mono', monospace", marginBottom: 2 },
-  statsRow: { display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 },
-  statCard: {
-    background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
-    borderRadius: 12, padding: "14px", textAlign: "center",
-  },
-  statValue: { fontSize: 24, fontWeight: 800, color: "#00f5a0", fontFamily: "'Syne', sans-serif" },
-  statLabel: { fontSize: 11, color: "#4a5568", fontFamily: "'DM Mono', monospace", marginTop: 2 },
-  card: {
-    background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
-    borderRadius: 16, padding: "20px", overflow: "hidden",
-  },
-  cardLabel: { fontSize: 11, fontWeight: 700, color: "#00f5a0", fontFamily: "'DM Mono', monospace", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 12 },
-  cardLabel2: { fontSize: 11, fontWeight: 700, color: "#6366f1", fontFamily: "'DM Mono', monospace", letterSpacing: "0.1em", textTransform: "uppercase", margin: "20px 0 10px" },
-  summaryText: { color: "#8892a4", fontSize: 14, lineHeight: 1.7, margin: 0, fontFamily: "'DM Mono', monospace", fontWeight: 300 },
-  tabRow: { display: "flex", gap: 6 },
-  tab: {
-    padding: "8px 16px", background: "rgba(255,255,255,0.03)",
-    border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8,
-    color: "#4a5568", fontSize: 12, cursor: "pointer",
-    fontFamily: "'DM Mono', monospace", transition: "all 0.15s",
-  },
-  tabActive: { background: "rgba(99,102,241,0.1)", border: "1px solid rgba(99,102,241,0.25)", color: "#a5b4fc" },
-  skillsGrid: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 4 },
-  skillPill: {
-    background: "rgba(0,245,160,0.08)", border: "1px solid rgba(0,245,160,0.2)",
-    borderRadius: 20, padding: "4px 12px", fontSize: 12, color: "#00f5a0",
-    fontFamily: "'DM Mono', monospace",
-  },
-  eduItem: { marginBottom: 10 },
-  eduDegree: { color: "#e2e8f0", fontSize: 14, fontWeight: 700 },
-  eduSchool: { color: "#6366f1", fontSize: 12, fontFamily: "'DM Mono', monospace", marginTop: 2 },
-  projectItem: { marginBottom: 14, paddingBottom: 14, borderBottom: "1px solid rgba(255,255,255,0.05)" },
-  projectName: { color: "#e2e8f0", fontSize: 14, fontWeight: 700, marginBottom: 4 },
-  projectDesc: { color: "#6b7280", fontSize: 13, fontFamily: "'DM Mono', monospace", fontWeight: 300, lineHeight: 1.5, marginBottom: 6 },
-  projectTech: { display: "flex", gap: 6, flexWrap: "wrap" },
-  techTag: {
-    background: "rgba(99,102,241,0.1)", border: "1px solid rgba(99,102,241,0.2)",
-    borderRadius: 4, padding: "2px 8px", fontSize: 11, color: "#a5b4fc",
-    fontFamily: "'DM Mono', monospace",
-  },
-  expHeader: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 },
-  expTitle: { color: "#e2e8f0", fontSize: 14, fontWeight: 700 },
-  expCompany: { color: "#6366f1", fontSize: 12, fontFamily: "'DM Mono', monospace", marginTop: 2 },
-  expDuration: { color: "#3d4a5c", fontSize: 11, fontFamily: "'DM Mono', monospace", flexShrink: 0 },
-  bullets: { margin: "0 0 8px", paddingLeft: 16 },
-  bullet: { color: "#6b7280", fontSize: 13, lineHeight: 1.6, fontFamily: "'DM Mono', monospace", fontWeight: 300, marginBottom: 4 },
-  divider: { height: 1, background: "rgba(255,255,255,0.05)", margin: "16px 0" },
-
-  // Chat
-  chatWrapper: {
-    background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)",
-    borderRadius: 16, overflow: "hidden", display: "flex", flexDirection: "column",
-    height: "calc(100vh - 120px)", position: "sticky", top: 76,
-  },
-  chatHeader: { padding: "16px 20px", borderBottom: "1px solid rgba(255,255,255,0.06)" },
-  chatTitle: { fontSize: 14, fontWeight: 700, color: "#e2e8f0", marginBottom: 2 },
-  chatSubtitle: { fontSize: 11, color: "#3d4a5c", fontFamily: "'DM Mono', monospace" },
-  messages: { flex: 1, overflowY: "auto", padding: "16px", display: "flex", flexDirection: "column", gap: 12 },
-  msgRow: { display: "flex", gap: 8, alignItems: "flex-end" },
-  aiAvatar: {
-    width: 26, height: 26, borderRadius: "50%",
-    background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)",
-    display: "flex", alignItems: "center", justifyContent: "center",
-    fontSize: 11, color: "#a5b4fc", flexShrink: 0,
-  },
-  bubble: {
-    maxWidth: "82%", padding: "10px 14px", borderRadius: 12,
-    fontSize: 13, lineHeight: 1.6, fontFamily: "'DM Mono', monospace", fontWeight: 300,
-  },
-  bubbleUser: {
-    background: "rgba(0,245,160,0.1)", border: "1px solid rgba(0,245,160,0.2)",
-    color: "#c7ffd8", borderBottomRightRadius: 4,
-  },
-  bubbleAI: {
-    background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)",
-    color: "#c0cad8", borderBottomLeftRadius: 4,
-  },
-  bubbleError: { background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" },
-  typingDots: { display: "flex", gap: 4, alignItems: "center", height: 16 },
-  dot: {
-    width: 6, height: 6, background: "#6366f1", borderRadius: "50%",
-    display: "inline-block", animation: "bounce 1.4s infinite ease-in-out both",
-  },
-  quickRow: { display: "flex", gap: 6, padding: "8px 12px", overflowX: "auto", scrollbarWidth: "none", borderTop: "1px solid rgba(255,255,255,0.04)", flexWrap: "nowrap" },
-  quickBtn: {
-    background: "rgba(99,102,241,0.06)", border: "1px solid rgba(99,102,241,0.15)",
-    borderRadius: 20, padding: "4px 12px", fontSize: 11, color: "#6b7280",
-    cursor: "pointer", whiteSpace: "nowrap", fontFamily: "'DM Mono', monospace", flexShrink: 0,
-  },
-  inputRow: { display: "flex", gap: 8, padding: "12px", borderTop: "1px solid rgba(255,255,255,0.06)", alignItems: "flex-end" },
-  textarea: {
-    flex: 1, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)",
-    borderRadius: 10, padding: "10px 14px", color: "#c0cad8", fontSize: 13,
-    fontFamily: "'DM Mono', monospace", resize: "none", outline: "none", lineHeight: 1.5,
-  },
-  sendBtn: {
-    width: 40, height: 40, borderRadius: "50%", background: "#6366f1",
-    border: "none", color: "#fff", fontSize: 18, cursor: "pointer",
-    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-  },
-  poweredBy: { textAlign: "center", fontSize: 11, color: "#1e2a3a", fontFamily: "'DM Mono', monospace", padding: "4px 0" },
+  expHeader: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: space.md, flexWrap: "wrap" },
+  duration: { fontFamily: font.mono, fontSize: 13, color: color.inkSubtle, whiteSpace: "nowrap" },
+  bullets: { margin: `${space.sm}px 0 0`, paddingLeft: 18, display: "flex", flexDirection: "column", gap: space.xs },
+  tech: { fontFamily: font.mono, fontSize: 12, color: color.inkSubtle, margin: 0 },
 };
