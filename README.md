@@ -4,7 +4,7 @@
 
 Upload a PDF resume and get an interactive skill graph, bullet-level scoring, AI chat with three modes, and a shareable recruiter link with JD matching, all in the browser.
 
- **Live Demo:** [https://resume-os-iota.vercel.app/](Production_URL)
+ **Live Demo:** [Production_URL](https://resume-os-iota.vercel.app/)
 
 ---
 
