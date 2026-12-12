@@ -153,6 +153,10 @@ export const chat = {
         fontWeight: 500, color: color.inkMuted, cursor: "pointer",
     },
     segmentActive: { background: color.border, color: color.ink },
+    targetRole: {
+        padding: `${space.md}px ${space.lg}px`, borderBottom: `1px solid ${color.border}`,
+        display: "flex", flexDirection: "column", gap: space.xs,
+    },
     messages: {
         flex: 1, overflowY: "auto", padding: space.lg,
         display: "flex", flexDirection: "column", gap: space.md,
@@ -164,15 +168,7 @@ export const chat = {
     bubbleAssistant: { background: color.surfaceMuted, color: color.ink, borderTopLeftRadius: 4 },
     bubbleUser: { background: color.accent, color: color.onAccent, borderTopRightRadius: 4 },
     bubbleError: { background: color.criticalSoft, color: color.critical },
-    quickPrompts: {
-        display: "flex", gap: space.xs + 2, flexWrap: "wrap",
-        padding: `${space.sm}px ${space.lg}px`, borderTop: `1px solid ${color.border}`,
-    },
-    quickBtn: {
-        background: color.surface, border: `1px solid ${color.border}`, borderRadius: 999,
-        padding: `${space.xs}px ${space.md}px`, fontFamily: font.body, fontSize: 13,
-        color: color.inkMuted, cursor: "pointer", textAlign: "left", maxWidth: "100%",
-    },
+    // Suggestion chips live in components/SuggestionChips.jsx (shared by both chats)
     inputArea: { padding: `${space.sm}px ${space.lg}px ${space.lg}px`, display: "flex", flexDirection: "column", gap: space.sm },
     textarea: { ...ui.input, resize: "none" },
     inputFooter: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.sm },

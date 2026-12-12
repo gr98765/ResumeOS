@@ -14,6 +14,7 @@ import {
     doc,
     setDoc,
     getDoc,
+    updateDoc,
     serverTimestamp,
 } from "firebase/firestore";
 import { generateShareId } from "./utils/shareId.js";
@@ -54,8 +55,9 @@ export async function getOrCreateAnonymousUser() {
 // ── PUBLIC: saveResume
 // Saves the parsed resume JSON to Firestore.
 // Structure in Firestore:
-//   resumes/{shareId} → { ownerId, resumeData, createdAt, shareId }
-export async function saveResume(resumeData) {
+//   resumes/{shareId} → { ownerId, resumeData, createdAt, shareId, pdfBase64?, pdfName?, allowDownload? }
+// pdf is optional: { pdfBase64, pdfName, allowDownload } for files small enough to store.
+export async function saveResume(resumeData, pdf = null) {
 
     const user = await getOrCreateAnonymousUser();
 
@@ -70,6 +72,11 @@ export async function saveResume(resumeData) {
         resumeData,                 // the full parsed JSON
         createdAt: serverTimestamp(), // Firestore server time
         views: 0,                   // track how many times it's been viewed
+        ...(pdf ? {
+            pdfBase64: pdf.pdfBase64,       // original PDF, only when it is 600 KB or less
+            pdfName: pdf.pdfName,
+            allowDownload: Boolean(pdf.allowDownload),
+        } : {}),
     });
 
     return shareId;
@@ -77,6 +84,7 @@ export async function saveResume(resumeData) {
 
 // ── PUBLIC: loadResume
 // Loads a resume by its shareId.
+// Returns { resumeData, pdf } where pdf is { pdfBase64, pdfName, allowDownload } or null.
 export async function loadResume(shareId) {
     const docRef = doc(db, "resumes", shareId);
     const snap = await getDoc(docRef);
@@ -84,7 +92,16 @@ export async function loadResume(shareId) {
     if (!snap.exists()) return null;
 
     const data = snap.data();
-    return data.resumeData;
+    const pdf = data.pdfBase64
+        ? { pdfBase64: data.pdfBase64, pdfName: data.pdfName || "resume.pdf", allowDownload: data.allowDownload === true }
+        : null;
+    return { resumeData: data.resumeData, pdf };
+}
+
+// ── PUBLIC: setAllowDownload
+// Owner turns recruiter access to the original PDF on or off.
+export async function setAllowDownload(shareId, allowDownload) {
+    await updateDoc(doc(db, "resumes", shareId), { allowDownload: Boolean(allowDownload) });
 }
 
 // ── PUBLIC: isCurrentUserOwner 

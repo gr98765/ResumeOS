@@ -2,8 +2,9 @@
 // Used on the Recruiter view — honest scoring, not inflated
 
 import { useState } from "react";
-import { jdMatch, JD_MIN_CHARS, JD_MAX_CHARS } from "../gemini.js";
+import { jdMatch, JD_MIN_CHARS, JD_MAX_CHARS } from "../groq.js";
 import { color, font, radius, space, status, text, ui, disabled } from "../theme.js";
+import { keywordChips, experienceSummary } from "../utils/jdVerify.js";
 
 export default function JDMatcher({ resumeData }) {
   const [jd, setJd] = useState("");
@@ -34,6 +35,17 @@ export default function JDMatcher({ resumeData }) {
     : status.strong;
 
   const firstName = resumeData.name?.split(" ")[0] || "the candidate";
+
+  // Everything below comes from code checks on the verified requirements
+  const reqs = result?.requirements || [];
+  const chips = result ? keywordChips(reqs, resumeData) : [];
+  const withChips = reqs.map((r, i) => ({ ...r, chips: chips[i] }));
+  const met = withChips.filter((r) => r.status === "met");
+  const partial = withChips.filter((r) => r.status === "partial");
+  const gaps = withChips.filter((r) => r.status === "missing");
+  const seniority = result
+    ? `${result.requiredYears ? `JD asks for ${result.requiredYears}+ years. ` : ""}Resume shows: ${experienceSummary(resumeData)}.`
+    : "";
 
   return (
     <section style={{ ...ui.card, ...ui.stack(space.lg) }} aria-label="Job description match">
@@ -94,18 +106,20 @@ export default function JDMatcher({ resumeData }) {
             <div style={styles.bigScore}>
               {result.overallMatch}<span style={styles.pct}>%</span>
             </div>
-            <div style={ui.stack(space.xs)}>
-              {result.level && <span style={ui.badge({ fg: color.inkMuted, bg: color.surfaceMuted })}>{result.level}</span>}
-              <span style={{ ...text.h3, color: tone.fg }}>
-                {result.overallMatch >= 70 ? "Strong match" : result.overallMatch >= 45 ? "Partial match" : "Weak match"}
-              </span>
-            </div>
+            <span style={{ ...text.h3, color: tone.fg }}>
+              {result.overallMatch >= 70 ? "Strong match" : result.overallMatch >= 45 ? "Partial match" : "Weak match"}
+            </span>
           </div>
 
           {result.verdict && <p style={text.body}>{result.verdict}</p>}
+          <p style={text.body}><span style={{ color: color.inkMuted }}>Seniority check:</span> {seniority}</p>
           <p style={styles.caption}>
             AI-generated estimate based on semantic comparison, not a guarantee.
           </p>
+
+          {reqs.length === 0 && (
+            <p style={text.muted}>No requirements could be read from this job description. Try pasting the full posting.</p>
+          )}
 
           {result.standoutPoints?.length > 0 && (
             <Group title="Stand-out points">
@@ -115,34 +129,21 @@ export default function JDMatcher({ resumeData }) {
             </Group>
           )}
 
-          {result.strongMatches?.length > 0 && (
+          {met.length > 0 && (
             <Group title="Strong matches" accent={status.strong.fg}>
-              {result.strongMatches.map((m, i) => (
-                <Item key={i} title={m.skill} detail={m.evidence} />
-              ))}
+              {met.map((r, i) => <Requirement key={i} r={r} />)}
             </Group>
           )}
 
-          {result.partialMatches?.length > 0 && (
+          {partial.length > 0 && (
             <Group title="Partial matches" accent={status.weak.fg}>
-              {result.partialMatches.map((m, i) => (
-                <Item key={i} title={m.skill} detail={m.evidence} />
-              ))}
+              {partial.map((r, i) => <Requirement key={i} r={r} />)}
             </Group>
           )}
 
-          {result.gaps?.length > 0 && (
+          {gaps.length > 0 && (
             <Group title="Gaps" accent={status.critical.fg}>
-              {result.gaps.map((g, i) => (
-                <div key={i} style={styles.gapRow}>
-                  <span style={text.body}>{g.skill}</span>
-                  {g.importance && (
-                    <span style={ui.badge(g.importance === "critical" ? status.critical : status.weak)}>
-                      {g.importance}
-                    </span>
-                  )}
-                </div>
-              ))}
+              {gaps.map((r, i) => <Requirement key={i} r={r} isGap />)}
             </Group>
           )}
 
@@ -169,16 +170,44 @@ function Group({ title, accent, children }) {
   return (
     <div style={{ ...styles.group, borderLeftColor: accent || color.border }}>
       <h3 style={{ ...text.h3, marginBottom: space.sm }}>{title}</h3>
-      <div style={ui.stack(space.sm)}>{children}</div>
+      <div style={ui.stack(space.md)}>{children}</div>
     </div>
   );
 }
 
-function Item({ title, detail }) {
+// One requirement: name, priority, evidence + source, keyword chips, unverified tag
+function Requirement({ r, isGap = false }) {
+  const unverified = r.flags?.includes("unverified");
+  const matched = r.chips?.matched || [];
+  const missing = r.chips?.missing || [];
   return (
-    <div>
-      <div style={{ ...text.body, fontWeight: 500 }}>{title}</div>
-      {detail && <div style={text.small}>{detail}</div>}
+    <div style={ui.stack(space.xs)}>
+      <div style={styles.reqHead}>
+        <span style={{ ...text.body, fontWeight: 500 }}>{r.requirement}</span>
+        <span style={ui.badge(r.priority === "must" ? (isGap ? status.critical : { fg: color.ink, bg: color.surfaceMuted }) : { fg: color.inkMuted, bg: color.surfaceMuted })}>
+          {r.priority === "must" ? "must-have" : "nice-to-have"}
+        </span>
+        {unverified && <span style={styles.unverified}>Unverified, treated as missing</span>}
+      </div>
+
+      {r.evidence && (
+        <p style={styles.evidence}>
+          “{r.evidence}”
+          {r.evidenceSource && <span style={styles.source}> · {r.evidenceSource}</span>}
+        </p>
+      )}
+
+      {!isGap && matched.length > 0 && (
+        <div style={styles.chips}>
+          {matched.map((k) => <span key={k} style={styles.chipMatched}>{k}</span>)}
+        </div>
+      )}
+
+      {isGap && missing.length > 0 && (
+        <div style={styles.chips} aria-label="Keywords not found in the resume">
+          {missing.map((k) => <span key={k} style={styles.chipMissing}>{k}</span>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -192,5 +221,20 @@ const styles = {
   caption: { ...text.small, fontStyle: "italic" },
   group: { borderLeft: "3px solid", paddingLeft: space.md, borderRadius: radius.sm / 4 },
   list: { margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: space.xs },
-  gapRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.sm, flexWrap: "wrap" },
+  reqHead: { display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" },
+  evidence: { ...text.small, color: color.inkMuted, margin: 0, overflowWrap: "anywhere" },
+  source: { color: color.inkMuted, fontStyle: "normal", fontWeight: 500 },
+  chips: { display: "flex", flexWrap: "wrap", gap: space.xs },
+  chipMatched: {
+    fontFamily: font.mono, fontSize: 12, color: color.strong, background: color.strongSoft,
+    borderRadius: radius.pill, padding: "1px 8px",
+  },
+  chipMissing: {
+    fontFamily: font.mono, fontSize: 12, color: color.inkMuted, background: "transparent",
+    border: `1px dashed ${color.borderStrong}`, borderRadius: radius.pill, padding: "0 8px",
+  },
+  unverified: {
+    fontFamily: font.mono, fontSize: 11, color: color.weak, border: `1px solid ${color.weak}`,
+    borderRadius: radius.pill, padding: "0 8px",
+  },
 };

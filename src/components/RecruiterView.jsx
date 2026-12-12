@@ -3,15 +3,19 @@
 // AI chat is honest but professionally framed (recruiter-mode prompt)
 
 import { useState, useRef, useEffect } from "react";
-import { recruiterChat } from "../gemini.js";
+import { recruiterChat } from "../groq.js";
 import { capInput, MAX_INPUT_CHARS } from "../utils/chat.js";
 import SkillGraph from "./SkillGraph.jsx";
 import JDMatcher from "./JDMatcher.jsx";
+import SuggestionChips from "./SuggestionChips.jsx";
 import Brand from "./Brand.jsx";
 import { color, font, layout, space, text, ui, disabled, chat as chatStyles } from "../theme.js";
 import { useIsNarrow } from "../useMediaQuery.js";
+import { openPdf, downloadPdf } from "../utils/pdfFile.js";
 
-export default function RecruiterView({ resumeData, shareId }) {
+const TRUST_NOTE = "AI-generated from the candidate's resume. Check details in the original resume.";
+
+export default function RecruiterView({ resumeData, shareId, pdf = null }) {
   const [messages, setMessages] = useState([
     {
       role: "assistant",
@@ -75,6 +79,8 @@ export default function RecruiterView({ resumeData, shareId }) {
     }
   }
 
+  const hasUserMessage = messages.some(m => m.role === "user");
+
   const quickQuestions = [
     `What are ${resumeData.name.split(" ")[0]}'s strongest skills?`,
     "How many years of experience do they have?",
@@ -95,6 +101,8 @@ export default function RecruiterView({ resumeData, shareId }) {
   const headline = latest ? [latest.title, latest.company].filter(Boolean).join(" · ") : "";
   const contact = [resumeData.location, resumeData.email, resumeData.phone].filter(Boolean);
   const showGraph = activeTab === "graph";
+  // Only offer the original when the candidate stored it and allowed it
+  const canShowPdf = Boolean(pdf?.pdfBase64) && pdf?.allowDownload === true;
 
   return (
     <div style={ui.page}>
@@ -116,6 +124,12 @@ export default function RecruiterView({ resumeData, shareId }) {
                     <span key={i}>{i > 0 && <span style={styles.sep} aria-hidden="true">·</span>}{c}</span>
                   ))}
                 </p>
+              )}
+              {canShowPdf && (
+                <div style={styles.pdfActions}>
+                  <button style={ui.buttonSecondary} onClick={() => openPdf(pdf.pdfBase64)}>View original PDF</button>
+                  <button style={ui.buttonSecondary} onClick={() => downloadPdf(pdf.pdfBase64, pdf.pdfName)}>Download PDF</button>
+                </div>
               )}
             </header>
 
@@ -212,12 +226,13 @@ export default function RecruiterView({ resumeData, shareId }) {
           {/* RIGHT — Chat and JD match */}
           <aside style={ui.stack(space.xl)}>
             <section style={chatStyles.wrapper} aria-label={`Ask about ${firstName}`}>
-              <div style={chatStyles.header}>
+              <div style={{ ...chatStyles.header, flexShrink: 0 }}>
                 <h2 style={text.h2}>Ask about {firstName}</h2>
                 <p style={text.small}>Answers come only from the resume. If it isn't there, the assistant says so.</p>
               </div>
 
-              <div style={chatStyles.messages} aria-live="polite">
+              {/* Messages take the remaining height; header, suggestions and input keep their size */}
+              <div style={{ ...chatStyles.messages, minHeight: 0 }} aria-live="polite">
                 {messages.map((msg, i) => (
                   <div key={i} style={{ display: "flex", justifyContent: msg.role === "user" ? "flex-end" : "flex-start" }}>
                     <div
@@ -250,15 +265,14 @@ export default function RecruiterView({ resumeData, shareId }) {
                 <div ref={bottomRef} />
               </div>
 
-              <div style={chatStyles.quickPrompts}>
-                {quickQuestions.map((q, i) => (
-                  <button key={i} style={chatStyles.quickBtn} onClick={() => setInput(capInput(q))}>
-                    {q.length > 38 ? q.slice(0, 38) + "…" : q}
-                  </button>
-                ))}
-              </div>
+              {/* Suggestions: shared with the candidate chat */}
+              <SuggestionChips
+                suggestions={quickQuestions}
+                hasMessages={hasUserMessage}
+                onPick={(q) => setInput(capInput(q))}
+              />
 
-              <div style={chatStyles.inputArea}>
+              <div style={{ ...chatStyles.inputArea, flexShrink: 0 }}>
                 <textarea
                   aria-label="Question"
                   style={chatStyles.textarea}
@@ -282,10 +296,10 @@ export default function RecruiterView({ resumeData, shareId }) {
                 </div>
               </div>
             </section>
+            <p style={{ ...text.small, marginTop: -space.md }}>{TRUST_NOTE}</p>
 
             <JDMatcher resumeData={resumeData} />
-
-            <p style={text.small}>ResumeOS · AI answers are grounded in the resume shown on this page.</p>
+            <p style={{ ...text.small, marginTop: -space.md }}>{TRUST_NOTE}</p>
           </aside>
         </div>
       </main>
@@ -294,6 +308,7 @@ export default function RecruiterView({ resumeData, shareId }) {
 }
 
 const styles = {
+  pdfActions: { display: "flex", gap: space.sm, flexWrap: "wrap", marginTop: space.sm },
   columns: { display: "grid", gap: space.xxl, alignItems: "start" },
   contact: { ...text.small, fontSize: 14, color: color.inkMuted, display: "flex", flexWrap: "wrap", overflowWrap: "anywhere" },
   sep: { margin: `0 ${space.sm}px`, color: color.inkSubtle },

@@ -1,6 +1,6 @@
 // ResumeAnalyser.jsx — Multi-dimension bullet scoring with STAR breakdown
 import { useState } from "react";
-import { analyseResume } from "../gemini.js";
+import { analyseResume } from "../groq.js";
 import { labelCounts, dimensionStats, dimensionPasses, qualityLabel, THRESHOLDS } from "../utils/scoring.js";
 import { color, font, radius, space, status, text, ui } from "../theme.js";
 
@@ -14,14 +14,15 @@ const dimensionLabels = {
   hasBuzzwords: "No buzzwords",
 };
 
-const dimensionHelp = {
-  actionVerb: "Starts with a strong past-tense verb",
-  hasMetric: "Contains a number, percentage or measurable quantity already in the bullet",
-  hasImpact: "States an outcome or benefit",
-  isSpecific: "Names a tool, technology or concrete task",
-  goodLength: "12-30 words",
-  starComplete: "Both the action and the result are present",
-  hasBuzzwords: "Negative check: passes when there is no vague filler (\"responsible for\", \"team player\", \"hard-working\")",
+// Plain-language names for the "How scoring works" panel
+const dimensionPlain = {
+  actionVerb: "Action verb",
+  hasMetric: "Has a metric",
+  hasImpact: "Shows impact",
+  isSpecific: "Specific",
+  goodLength: "Good length",
+  starComplete: "Full story (action + result)",
+  hasBuzzwords: "No buzzwords",
 };
 
 const qualityTone = (score) => (score >= 70 ? status.strong : score >= 45 ? status.weak : status.critical);
@@ -35,21 +36,15 @@ function ScoringInfo() {
       </button>
       {open && (
         <div style={{ ...ui.stack(space.sm), marginTop: space.md }}>
-          <p style={text.muted}>
-            The AI only answers 7 yes/no checks for each bullet. Everything else is calculated from those checks. One point per check passed:
-          </p>
+          <p style={text.muted}>The AI answers yes/no checks for each bullet:</p>
           <ul style={styles.infoList}>
-            {Object.keys(dimensionLabels).map(key => (
-              <li key={key}><code style={styles.code}>{key}</code> {dimensionHelp[key]}</li>
-            ))}
+            {Object.values(dimensionPlain).map(label => <li key={label}>{label}</li>)}
           </ul>
+          <p style={text.muted}>Each passed check is one point; the label and overall score are calculated from those points.</p>
           <p style={text.muted}>
-            Each bullet's label comes from its points: Strong {THRESHOLDS.strong.min}-{THRESHOLDS.strong.max} · Weak {THRESHOLDS.weak.min}-{THRESHOLDS.weak.max} · Critical {THRESHOLDS.critical.min}-{THRESHOLDS.critical.max}.
-            The overall score is the share of all checks passed across all bullets: points earned ÷ (7 × number of bullets) × 100.
+            Strong {THRESHOLDS.strong.min}-{THRESHOLDS.strong.max} · Weak {THRESHOLDS.weak.min}-{THRESHOLDS.weak.max} · Critical {THRESHOLDS.critical.min}-{THRESHOLDS.critical.max}
           </p>
-          <p style={text.muted}>
-            This is an AI-assisted quality estimate, not a real ATS result.
-          </p>
+          <p style={text.muted}>Overall score = points earned / (7 x number of bullets)</p>
         </div>
       )}
     </div>
@@ -298,7 +293,6 @@ const styles = {
   list: { margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: space.xs },
   infoPanel: { borderTop: `1px solid ${color.border}`, paddingTop: space.lg },
   infoList: { ...text.muted, margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: space.xs },
-  code: { fontFamily: font.mono, fontSize: 13, color: color.ink, background: color.surfaceMuted, borderRadius: 4, padding: "1px 5px", marginRight: 4 },
   bulletCard: {
     background: color.surface, border: `1px solid ${color.border}`,
     borderRadius: radius.sm, overflow: "hidden", transition: "border-color 0.15s",

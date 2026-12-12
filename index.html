@@ -54,6 +54,16 @@
             border-color: #2DD4BF !important;
         }
 
+        /* Scrollable but with no visible scrollbar (chip rows) */
+        .ros-no-scrollbar {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        .ros-no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
         @keyframes ros-pulse {
             0%, 100% { opacity: 1; }
             50% { opacity: 0.45; }

@@ -10,8 +10,9 @@ import ResumeAnalyser from "./components/ResumeAnalyser.jsx";
 import RecruiterView from "./components/RecruiterView.jsx";
 import ApiKeyGate from "./components/ApiKeyGate.jsx";
 import { extractTextFromPDF } from "./pdfParser.js";
-import { parseResume } from "./gemini.js";
-import { saveResume, loadResume, isCurrentUserOwner } from "./firebase.js";
+import { parseResume } from "./groq.js";
+import { saveResume, loadResume, isCurrentUserOwner, setAllowDownload as saveAllowDownload } from "./firebase.js";
+import { canStorePdf, fileToBase64, PDF_TOO_LARGE_MESSAGE } from "./utils/pdfFile.js";
 import Brand from "./components/Brand.jsx";
 import { color, font, layout, space, text, ui } from "./theme.js";
 import { useIsNarrow } from "./useMediaQuery.js";
@@ -28,6 +29,12 @@ export default function App() {
   const [initError, setInitError] = useState(null);
   const [uploadError, setUploadError] = useState("");
   const [view, setView] = useState("candidate");
+  const [sharedPdf, setSharedPdf] = useState(null);          // recruiter view: { pdfBase64, pdfName, allowDownload }
+  const [pdfStored, setPdfStored] = useState(false);         // candidate: original PDF saved with the resume
+  const [pdfNotice, setPdfNotice] = useState("");            // candidate: why the PDF was not stored
+  const [allowDownload, setAllowDownload] = useState(true);
+  const [allowSaving, setAllowSaving] = useState(false);
+  const [allowError, setAllowError] = useState("");
   const isNarrow = useIsNarrow();
 
 
@@ -46,7 +53,8 @@ export default function App() {
     try {
       const data = await loadResume(id);
       if (!data) { setInitError("Resume not found. This link may have expired."); return; }
-      setResumeData(data);
+      setResumeData(data.resumeData);
+      setSharedPdf(data.pdf);
       setShareId(id);
       const ownerCheck = await isCurrentUserOwner(id);
       setIsOwner(ownerCheck);
@@ -67,7 +75,16 @@ export default function App() {
       setLoadingMsg("Analysing with AI...");
       const parsed = await parseResume(rawText);
       setLoadingMsg("Saving to cloud...");
-      const id = await saveResume(parsed);
+      // Keep the original PDF with the resume when it is small enough for one Firestore document
+      let pdf = null;
+      if (canStorePdf(file.size)) {
+        pdf = { pdfBase64: await fileToBase64(file), pdfName: file.name || "resume.pdf", allowDownload: true };
+      }
+      const id = await saveResume(parsed, pdf);
+      setPdfStored(Boolean(pdf));
+      setPdfNotice(pdf ? "" : PDF_TOO_LARGE_MESSAGE);
+      setAllowDownload(true);
+      setAllowError("");
       setResumeData(parsed);
       setShareId(id);
       setIsOwner(true);
@@ -85,6 +102,20 @@ export default function App() {
     await navigator.clipboard.writeText(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
+  }
+
+  async function handleAllowDownload(next) {
+    setAllowDownload(next);
+    setAllowError("");
+    setAllowSaving(true);
+    try {
+      await saveAllowDownload(shareId, next);
+    } catch (err) {
+      setAllowDownload(!next); // put the checkbox back if the save failed
+      setAllowError(`Could not update this setting: ${err.message}`);
+    } finally {
+      setAllowSaving(false);
+    }
   }
 
   function handleReset() {
@@ -123,7 +154,7 @@ export default function App() {
 
   //  Recruiter view
   if (view === "recruiter" && resumeData) {
-    return <RecruiterView resumeData={resumeData} shareId={shareId} />;
+    return <RecruiterView resumeData={resumeData} shareId={shareId} pdf={sharedPdf} />;
   }
 
   //  API Key Gate
@@ -168,6 +199,23 @@ export default function App() {
               <a href={shareUrl} style={styles.shareUrl}>{shareUrl}</a>
               <span style={text.small}>Recruiters see a clean profile and can ask questions about your resume.</span>
               <span style={styles.shareWarning}>Anyone with this link can view your resume.</span>
+              {pdfStored && isOwner && (
+                <>
+                  <label style={styles.checkRow}>
+                    <input
+                      type="checkbox"
+                      checked={allowDownload}
+                      disabled={allowSaving}
+                      onChange={(e) => handleAllowDownload(e.target.checked)}
+                      style={styles.checkbox}
+                    />
+                    <span style={text.body}>Let recruiters view and download my original PDF</span>
+                  </label>
+                  <span style={styles.shareWarning}>Your PDF includes your contact details. Anyone with this link can view it if enabled.</span>
+                  {allowError && <span style={{ ...ui.errorBox, padding: `${space.sm}px ${space.md}px` }} role="alert">{allowError}</span>}
+                </>
+              )}
+              {pdfNotice && <span style={text.small}>{pdfNotice}</span>}
             </div>
             <button style={ui.buttonPrimary} onClick={copyLink}>
               {copied ? "Copied" : "Copy link"}
@@ -276,9 +324,12 @@ const styles = {
     marginBottom: space.xl, padding: `${space.lg}px ${space.xl}px`,
   },
   shareUrl: { fontFamily: font.mono, fontSize: 14, color: color.accent, wordBreak: "break-all", textDecoration: "none" },
+  checkRow: { display: "flex", alignItems: "flex-start", gap: space.sm, marginTop: space.sm, cursor: "pointer" },
+  checkbox: { width: 18, height: 18, marginTop: 3, accentColor: color.accent, flexShrink: 0 },
   shareWarning: { fontSize: 13, lineHeight: 1.5, color: color.weak, fontWeight: 500 },
   columns: { display: "grid", gap: space.xl, alignItems: "start" },
-  sticky: { position: "sticky", top: space.lg },
+  // Stretch to the row height so the chat panel inside can stick while the page scrolls
+  sticky: { alignSelf: "stretch" },
   tabRow: { display: "flex", gap: space.xl, borderBottom: `1px solid ${color.border}`, overflowX: "auto" },
   tabBtn: {
     background: "none", border: "none", borderBottom: "2px solid transparent",
