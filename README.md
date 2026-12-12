@@ -64,6 +64,8 @@ cp .env.example .env  # add Groq + Firebase keys
 npm run dev
 ```
 
+Run locally with `vercel dev` so /api works (`npm run dev` serves the app, but the recruiter chat and JD match need the `/api/groq` function). Set `GROQ_API_KEY` in `.env` or in your Vercel project settings; it is server-side only and has no `VITE_` prefix.
+
 Run tests: `npm test`
 
 ---
@@ -72,6 +74,7 @@ Run tests: `npm test`
 
 - **Free-tier rate limits**: Groq's free tier caps requests per minute. If you hit the limit, wait about 60 seconds and retry.
 - **AI-estimated scores**: the Resume Quality Score and JD match are AI-assisted estimates, not real ATS results or hiring guarantees.
+- **Shared demo key**: Candidate tools use your own free Groq key. The recruiter chat and JD match use a shared demo key with rate limits.
 - **Text-based PDFs only**: scanned or image-only PDFs can't be read. PDFs must be under 5 MB.
 
 ---

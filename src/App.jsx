@@ -17,18 +17,32 @@ import Brand from "./components/Brand.jsx";
 import { color, font, layout, space, text, ui } from "./theme.js";
 import { useIsNarrow } from "./useMediaQuery.js";
 
+// Recruiter links (/r/:shareId) are detected before the first render,
+// so a visitor never sees the API key screen.
+const SHARE_PATH = /^\/r\/([a-zA-Z0-9]{6})$/;
+const initialShareId = () => window.location.pathname.match(SHARE_PATH)?.[1] || null;
+
+// Storage can be blocked (private mode, strict settings); never let that break the page
+function readStoredKey() {
+  try {
+    return sessionStorage.getItem("groq_api_key") || "";
+  } catch {
+    return "";
+  }
+}
+
 export default function App() {
-  const [apiKey, setApiKey] = useState(() => sessionStorage.getItem("groq_api_key") || "");
+  const [apiKey, setApiKey] = useState(() => (initialShareId() ? "" : readStoredKey()));
   const [resumeData, setResumeData] = useState(null);
   const [shareId, setShareId] = useState(null);
   const [isOwner, setIsOwner] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(() => Boolean(initialShareId()));
   const [loadingMsg, setLoadingMsg] = useState("");
   const [activeTab, setActiveTab] = useState("graph");
   const [copied, setCopied] = useState(false);
   const [initError, setInitError] = useState(null);
   const [uploadError, setUploadError] = useState("");
-  const [view, setView] = useState("candidate");
+  const [view, setView] = useState(() => (initialShareId() ? "recruiter" : "candidate"));
   const [sharedPdf, setSharedPdf] = useState(null);          // recruiter view: { pdfBase64, pdfName, allowDownload }
   const [pdfStored, setPdfStored] = useState(false);         // candidate: original PDF saved with the resume
   const [pdfNotice, setPdfNotice] = useState("");            // candidate: why the PDF was not stored
@@ -39,11 +53,10 @@ export default function App() {
 
 
   useEffect(() => {
-    const path = window.location.pathname;
-    const match = path.match(/^\/r\/([a-zA-Z0-9]{6})$/);
-    if (match) {
+    const id = initialShareId();
+    if (id) {
       setView("recruiter");
-      loadSharedResume(match[1]);
+      loadSharedResume(id);
     }
   }, []);
 
@@ -145,7 +158,7 @@ export default function App() {
       <main style={styles.centered}>
         <h1 style={text.h2}>Something went wrong</h1>
         <p style={text.muted}>{initError}</p>
-        <button style={ui.buttonSecondary} onClick={() => { setInitError(null); window.history.pushState({}, "", "/"); }}>
+        <button style={ui.buttonSecondary} onClick={() => { setInitError(null); setView("candidate"); setApiKey(readStoredKey()); window.history.pushState({}, "", "/"); }}>
           Go to home page
         </button>
       </main>
@@ -157,7 +170,17 @@ export default function App() {
     return <RecruiterView resumeData={resumeData} shareId={shareId} pdf={sharedPdf} />;
   }
 
-  //  API Key Gate
+  // Recruiter links never fall through to the candidate screens
+  if (view === "recruiter") return (
+    <div style={ui.page}>
+      <Brand />
+      <main style={styles.centered}>
+        <p style={text.muted} role="status">Loading resume...</p>
+      </main>
+    </div>
+  );
+
+  //  API Key Gate (candidate side only)
   if (!apiKey) return <ApiKeyGate onKeySubmit={(k) => setApiKey(k)} />;
 
   //  Upload screen

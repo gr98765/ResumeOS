@@ -9,10 +9,20 @@ import { bulletPoints, bulletLabel, labelCounts, overallScore, qualityLabel } fr
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const MODEL = "openai/gpt-oss-120b";
 
-const getApiKey = () =>
-    sessionStorage.getItem("groq_api_key") ||
-    import.meta.env.VITE_GROQ_API_KEY ||
-    "";
+// Candidate-side calls use the user's own key from this tab's session only
+const getApiKey = () => {
+    try {
+        return sessionStorage.getItem("groq_api_key") || "";
+    } catch {
+        return "";
+    }
+};
+
+// Recruiter-side calls go through our serverless proxy (api/groq.js), which holds a shared key
+const PROXY_URL = "/api/groq";
+const PROXY_MAX_CONTENT_CHARS = 8000;   // matches api/_guards.js
+const PROXY_MAX_BODY_BYTES = 29 * 1024; // a little under the proxy's 30 KB limit
+const PROXY_TOO_MANY = "Too many requests. Please wait a minute.";
 
 // ── Shared prompt rules
 const INJECTION_GUARD =
@@ -104,14 +114,50 @@ async function callGroqChat(systemPrompt, history, temperature = 0.8) {
     return data.choices?.[0]?.message?.content || "";
 }
 
-// ── JSON call helper: parse the response, retry once on a parse failure
-async function callGroqJSON(systemPrompt, userMessage, temperature) {
+// ── Proxy helper (no Authorization header; the server adds its own key)
+async function callProxy(kind, messages, temperature) {
+    const res = await fetch(PROXY_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, messages, temperature }),
+    });
+    let data = null;
     try {
-        return extractJSON(await callGroq(systemPrompt, userMessage, temperature));
+        data = await res.json();
+    } catch {
+        // not JSON (e.g. the proxy is not running locally)
+    }
+    if (!res.ok) {
+        if (res.status === 429) throw new Error(data?.error || PROXY_TOO_MANY);
+        if (res.status === 404) throw new Error("The AI service is not available here. Run the app with `vercel dev` so /api works.");
+        throw new Error(data?.error || "The AI service is unavailable. Please try again.");
+    }
+    return data?.content || "";
+}
+
+const byteLength = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+// Resume as compact JSON in its own message, checked against the proxy's per-message limit
+function proxyResumeMessage(resumeData) {
+    const content = resumeBlock(JSON.stringify(resumeData));
+    if (content.length > PROXY_MAX_CONTENT_CHARS) {
+        throw new Error("This resume is too long for the shared AI service. Please ask the candidate for the original resume.");
+    }
+    return { role: "system", content };
+}
+
+// ── JSON call helper: parse the response, retry once on a parse failure
+async function withJSONRetry(call) {
+    try {
+        return extractJSON(await call());
     } catch (err) {
         if (!(err instanceof JSONExtractError)) throw err;
-        return extractJSON(await callGroq(systemPrompt, userMessage, temperature));
+        return extractJSON(await call());
     }
+}
+
+async function callGroqJSON(systemPrompt, userMessage, temperature) {
+    return withJSONRetry(() => callGroq(systemPrompt, userMessage, temperature));
 }
 
 // ── 1. parseResume 
@@ -215,13 +261,9 @@ export async function chat(resumeData, history, mode = "general", targetRole = "
     return await callGroqChat(buildCandidatePrompt(resumeData, mode, targetRole), history);
 }
 
-// ── 3. chat — RECRUITER mode 
+// ── 3. chat — RECRUITER mode (via the proxy, no visitor key needed)
 export async function recruiterChat(resumeData, history) {
-    const ctx = JSON.stringify(resumeData, null, 2);
-
-    const systemPrompt = `You are an AI assistant representing this candidate to a recruiter. You have full access to their resume:
-
-${resumeBlock(ctx)}
+    const systemPrompt = `You are an AI assistant representing this candidate to a recruiter. You have full access to their resume, given in the next message inside <resume> tags.
 
 IMPORTANT RULES:
 - Be honest — never fabricate skills, experience, or achievements that are not in the resume
@@ -233,7 +275,20 @@ IMPORTANT RULES:
 ${EXPERIENCE_RULES}
 ${CHAT_LENGTH_RULES}`;
 
-    return await callGroqChat(systemPrompt, history, 0.7);
+    const head = [
+        { role: "system", content: withGuard(`${systemPrompt}\n\n${CHAT_SCOPE_GUARD}`) },
+        proxyResumeMessage(resumeData),
+    ];
+    let turns = trimHistory(history).map(m => ({
+        role: m.role === "model" ? "assistant" : "user",
+        content: (Array.isArray(m.parts) ? m.parts[0].text : (m.content || "")).slice(0, PROXY_MAX_CONTENT_CHARS),
+    }));
+    // Drop the oldest turns if the request would exceed the proxy's size limit
+    while (turns.length > 1 && byteLength({ kind: "recruiter_chat", messages: [...head, ...turns], temperature: 0.7 }) > PROXY_MAX_BODY_BYTES) {
+        turns = turns.slice(1);
+    }
+
+    return await callProxy("recruiter_chat", [...head, ...turns], 0.7);
 }
 
 // ── 4. analyseResume 
@@ -407,11 +462,7 @@ export async function jdMatch(resumeData, jobDescription) {
 
     const sys = `You are an expert technical recruiter. Extract the requirements of a job description and check each one against a resume. Return ONLY valid JSON, nothing else. Do not return a score, verdict or seniority level.`;
 
-    const msg = `List the requirements in the job description and check each against the resume.
-
-${resumeBlock(JSON.stringify(resumeData, null, 2))}
-
-${jdBlock(jd)}
+    const msg = `List the requirements in the job description and check each against the resume. Both are given in the following messages.
 
 Return EXACTLY this JSON:
 {
@@ -438,7 +489,12 @@ Rules:
 - Never invent experience.
 ${EXPERIENCE_RULES}`;
 
-    const raw = await callGroqJSON(sys, msg, 0.2);
+    const messages = [
+        { role: "system", content: withGuard(`${sys}\n\n${msg}`) },
+        { ...proxyResumeMessage(resumeData), role: "user" },
+        { role: "user", content: jdBlock(jd) },
+    ];
+    const raw = await withJSONRetry(() => callProxy("jd_match", messages, 0.2));
 
     const aiRequirements = (Array.isArray(raw.requirements) ? raw.requirements : [])
         .map(normaliseRequirement)
